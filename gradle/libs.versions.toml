@@ -26,7 +26,7 @@ androidxHilt = "1.3.0"
 # Media & On-Device AI
 coil3 = "3.3.0"
 mlkitTextRecognition = "16.0.1"
-litert = "2.3.2"
+litert = "1.4.2"
 
 # Quality & Testing
 detekt = "1.23.8"

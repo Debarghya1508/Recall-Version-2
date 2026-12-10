@@ -60,7 +60,7 @@ Avoid inventing requirements or duplicating canonical definitions. Always defer 
 - **Persistence & Search:** Room (`2.6.x`+) + SQLite `@Fts4` (via framework SQLite on API 26+) + Room-stored L2-normalized `Int8` / `Float32` embedding blobs with in-memory cosine scan (no ObjectBox in v1.0; see `ADR-003`).
 - **On-Device AI:**
   - OCR: Bundled Google ML Kit Text Recognition v2 (`text-recognition:16.0.1` + `text-recognition-devanagari:16.0.1`).
-  - Embeddings: LiteRT (`com.google.ai.edge.litert:2.3.2`) or MediaPipe Tasks Text with bundled quantized embedding model (benchmarked in Phase 4).
+  - Embeddings: LiteRT (`com.google.ai.edge.litert:litert:1.4.2`, pure-Java runtime, 16 KB ELF aligned) running bundled `all-MiniLM-L6-v2-int8.tflite` + `vocab.txt` (`ADR-014`).
 - **Security:** Android Keystore (`AES/GCM/NoPadding`), Jetpack `BiometricPrompt`, Jetpack DataStore (do **not** use deprecated `androidx.security:security-crypto`).
 
 ---

@@ -13,4 +13,5 @@ interface MediaIngestionCoordinator {
     suspend fun enqueueImport(sources: List<ImportedSource>): AppResult<ImportBatchSummary>
     suspend fun enqueueDemoDataset(): AppResult<ImportBatchSummary>
     suspend fun recoverInterruptedJobs(): AppResult<Int>
+    suspend fun enqueueStaleEmbeddingReindex(): AppResult<Int>
 }

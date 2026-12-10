@@ -35,6 +35,7 @@ class MediaIngestionCoordinatorImpl @Inject constructor(
     private val screenshotDao: ScreenshotDao,
     private val bitmapDecoder: SafeBitmapDecoder,
     private val demoSeeder: DemoDatasetSeeder,
+    private val embeddingBuilder: ScreenshotEmbeddingBuilder,
     private val timeProvider: TimeProvider,
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
@@ -90,6 +91,17 @@ class MediaIngestionCoordinatorImpl @Inject constructor(
         }.getOrElse { error ->
             logger.e(TAG, "Failed recovering interrupted indexing jobs", error)
             AppResult.Failure(AppError.StorageIo("Failed recovering indexing jobs"))
+        }
+    }
+
+    override suspend fun enqueueStaleEmbeddingReindex(): AppResult<Int> = withContext(ioDispatcher) {
+        runCatching {
+            val staleIds = screenshotDao.findIdsWithStaleEmbeddings(embeddingBuilder.targetModelVersion)
+            staleIds.forEach(::enqueueReembedWorker)
+            AppResult.Success(staleIds.size)
+        }.getOrElse { error ->
+            logger.e(TAG, "Failed enqueueing stale embedding reindex jobs", error)
+            AppResult.Failure(AppError.StorageIo("Failed enqueueing stale embedding reindex"))
         }
     }
 
@@ -211,6 +223,18 @@ class MediaIngestionCoordinatorImpl @Inject constructor(
             .build()
         workManager.enqueueUniqueWork(
             "index_$screenshotId",
+            ExistingWorkPolicy.KEEP,
+            request,
+        )
+    }
+
+    private fun enqueueReembedWorker(screenshotId: String) {
+        val request = OneTimeWorkRequestBuilder<ReindexEmbeddingsWorker>()
+            .setInputData(workDataOf(ReindexEmbeddingsWorker.KEY_SCREENSHOT_ID to screenshotId))
+            .addTag(ReindexEmbeddingsWorker.WORK_TAG_REEMBED)
+            .build()
+        workManager.enqueueUniqueWork(
+            "reembed_$screenshotId",
             ExistingWorkPolicy.KEEP,
             request,
         )

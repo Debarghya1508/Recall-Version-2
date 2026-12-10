@@ -39,6 +39,7 @@ class RecallApplication :
         super.onCreate()
         appScope.launch {
             ingestionCoordinator.recoverInterruptedJobs()
+            ingestionCoordinator.enqueueStaleEmbeddingReindex()
         }
     }
 }

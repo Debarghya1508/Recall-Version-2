@@ -1,0 +1,140 @@
+package com.recall.app.core.retrieval
+
+import com.recall.app.core.common.DefaultDispatcher
+import com.recall.app.core.common.IoDispatcher
+import com.recall.app.core.database.VectorBlobCodec
+import com.recall.app.core.database.dao.SearchDao
+import com.recall.app.core.database.entity.EmbeddingEntity
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * In-memory exact cosine similarity index backed by Room Int8 embedding blobs (ADR-003).
+ */
+@Singleton
+class InMemoryVectorIndex @Inject constructor(
+    private val searchDao: SearchDao,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+    @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
+) {
+    data class VectorEntry(
+        val screenshotId: String,
+        val chunkIndex: Int,
+        val blockId: String?,
+        val quantized: ByteArray,
+        val scale: Float,
+    ) {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is VectorEntry) return false
+            return screenshotId == other.screenshotId &&
+                chunkIndex == other.chunkIndex &&
+                scale == other.scale &&
+                quantized.contentEquals(other.quantized)
+        }
+
+        override fun hashCode(): Int {
+            var result = screenshotId.hashCode()
+            result = 31 * result + chunkIndex
+            result = 31 * result + quantized.contentHashCode()
+            return result
+        }
+    }
+
+    data class VectorHit(val screenshotId: String, val score: Float, val bestBlockId: String?)
+
+    private val mutex = Mutex()
+    private val entriesByScreenshot = LinkedHashMap<String, List<VectorEntry>>()
+
+    @Volatile
+    private var warmedUp = false
+
+    suspend fun warmup(modelId: String, modelVersion: Int, expectedDim: Int): Int {
+        val loaded = withContext(ioDispatcher) {
+            searchDao.loadAllIndexedEmbeddings()
+                .filter { it.modelId == modelId && it.modelVersion == modelVersion && it.dimension == expectedDim }
+        }
+        return mutex.withLock {
+            entriesByScreenshot.clear()
+            loaded
+                .groupBy { it.screenshotId }
+                .forEach { (id, items) ->
+                    entriesByScreenshot[id] = items.map { it.toVectorEntry() }
+                }
+            warmedUp = true
+            loaded.size
+        }
+    }
+
+    suspend fun upsertForScreenshot(screenshotId: String, entities: List<EmbeddingEntity>) {
+        val converted = entities.map { it.toVectorEntry() }
+        mutex.withLock {
+            if (converted.isEmpty()) {
+                entriesByScreenshot.remove(screenshotId)
+            } else {
+                entriesByScreenshot[screenshotId] = converted
+            }
+        }
+    }
+
+    suspend fun removeScreenshot(screenshotId: String) {
+        mutex.withLock {
+            entriesByScreenshot.remove(screenshotId)
+        }
+    }
+
+    suspend fun clear() {
+        mutex.withLock {
+            entriesByScreenshot.clear()
+            warmedUp = false
+        }
+    }
+
+    suspend fun searchTopK(
+        queryNormalized: FloatArray,
+        allowedScreenshotIds: Set<String>? = null,
+        topK: Int = 200,
+        minScore: Float = 0.20f,
+    ): List<VectorHit> = withContext(defaultDispatcher) {
+        val snapshot = mutex.withLock {
+            entriesByScreenshot.values.flatten()
+        }
+        if (snapshot.isEmpty()) return@withContext emptyList()
+
+        val bestByScreenshot = HashMap<String, VectorHit>(snapshot.size / 2 + 1)
+        for (entry in snapshot) {
+            val allowed = allowedScreenshotIds == null || entry.screenshotId in allowedScreenshotIds
+            if (allowed && entry.quantized.size == queryNormalized.size) {
+                val sim = VectorBlobCodec.dotProductNormalizedInt8(queryNormalized, entry.quantized, entry.scale)
+                if (sim >= minScore) {
+                    val existing = bestByScreenshot[entry.screenshotId]
+                    if (existing == null || sim > existing.score) {
+                        bestByScreenshot[entry.screenshotId] = VectorHit(
+                            screenshotId = entry.screenshotId,
+                            score = sim,
+                            bestBlockId = entry.blockId,
+                        )
+                    }
+                }
+            }
+        }
+
+        bestByScreenshot.values
+            .sortedByDescending { it.score }
+            .take(topK)
+    }
+
+    fun isWarmedUp(): Boolean = warmedUp
+
+    private fun EmbeddingEntity.toVectorEntry() = VectorEntry(
+        screenshotId = screenshotId,
+        chunkIndex = chunkIndex,
+        blockId = blockId,
+        quantized = vectorBlob,
+        scale = scale,
+    )
+}

@@ -156,4 +156,8 @@ abstract class AiModule {
     @Binds
     @Singleton
     abstract fun bindOcrEngine(impl: MlKitOcrEngine): OcrEngine
+
+    @Binds
+    @Singleton
+    abstract fun bindTextEmbedder(impl: LiteRtTextEmbedder): TextEmbedder
 }

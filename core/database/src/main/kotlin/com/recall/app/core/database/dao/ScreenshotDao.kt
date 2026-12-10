@@ -37,6 +37,20 @@ interface ScreenshotDao {
     @Query("SELECT * FROM ocr_blocks WHERE screenshot_id = :screenshotId ORDER BY block_index ASC")
     fun observeOcrBlocks(screenshotId: String): Flow<List<OcrBlockEntity>>
 
+    @Query("SELECT * FROM ocr_documents WHERE screenshot_id = :screenshotId LIMIT 1")
+    suspend fun findOcrDocument(screenshotId: String): OcrDocumentEntity?
+
+    @Query("SELECT * FROM ocr_blocks WHERE screenshot_id = :screenshotId ORDER BY block_index ASC")
+    suspend fun findOcrBlocks(screenshotId: String): List<OcrBlockEntity>
+
+    @Query(
+        "SELECT id FROM screenshots WHERE indexing_status = 'INDEXED' AND embedding_model_version < :targetVersion",
+    )
+    suspend fun findIdsWithStaleEmbeddings(targetVersion: Int): List<String>
+
+    @Query("UPDATE screenshots SET embedding_model_version = :modelVersion WHERE id = :id")
+    suspend fun updateEmbeddingModelVersion(id: String, modelVersion: Int)
+
     @Query("SELECT * FROM extracted_entities WHERE screenshot_id = :screenshotId")
     fun observeEntities(screenshotId: String): Flow<List<ExtractedEntityRow>>
 
@@ -140,5 +154,16 @@ interface ScreenshotDao {
         if (entities.isNotEmpty()) insertEntities(entities)
         deleteUnlockedCategories(screenshot.id)
         if (categories.isNotEmpty()) insertCategoryCrossRefs(categories)
+    }
+
+    @Transaction
+    suspend fun replaceEmbeddingsForScreenshot(
+        screenshotId: String,
+        modelVersion: Int,
+        embeddings: List<EmbeddingEntity>,
+    ) {
+        deleteEmbeddings(screenshotId)
+        if (embeddings.isNotEmpty()) insertEmbeddings(embeddings)
+        updateEmbeddingModelVersion(screenshotId, modelVersion)
     }
 }

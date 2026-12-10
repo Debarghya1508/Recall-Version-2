@@ -32,7 +32,7 @@
 
 ## 3. Open Technical Questions to Resolve via Experiments
 
-1. **`Q-001` (Phase 4 Experiment):** Does bundled `all-MiniLM-L6-v2` INT8 (~23 MB) fit cleanly under the **60 MB** core AAB download target alongside ML Kit Latin + Devanagari (~8 MB/ABI) + LiteRT (`2.3.2`), or should `universal_sentence_encoder.tflite` (~6.1 MB) be the v1.0 baseline? Also validate bilingual Hindi-Devanagari + English query retrieval quality.
+1. **`Q-001` (Phase 4 Decision + Remaining Benchmark):** `all-MiniLM-L6-v2-int8.tflite` (22.62 MiB) + `vocab.txt` (226 KB) + LiteRT `1.4.2` (`4.27 MiB arm64-v8a`) was selected and bundled (`ADR-014`). Exact R8 + single-ABI AAB download footprint (`bundletool` vs 60 MB target), real-device P50/P95 embedding inference latency, and bilingual Hindi-Devanagari + English hybrid retrieval metrics remain open until an emulator/physical device & evaluation dataset run (`ENV-001`, Phase 12).
 2. **`Q-002` (Phase 10 Experiment):** What `dHash`/`pHash` Hamming distance threshold combined with entity-difference guardrails maximizes near-duplicate recall without false positives on uniform UPI payment receipt templates?
 3. **`Q-003` (Phase 12 Experiment):** Does Kotlin primitive-array `Int8` dot-product scan over 10,000 screenshots (up to ~15,000 chunk vectors) remain well under `80 ms` P95 on mid-range ARM64 hardware, or is a small JNI NEON kernel justified?
 4. **`Q-004` (Phase 14 Compliance):** Confirm exact Privacy Policy hosting URL (e.g., GitHub Pages or ChiSquareX domain) required for Google Play Console submission.
