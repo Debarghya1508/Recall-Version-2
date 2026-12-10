@@ -1,0 +1,41 @@
+# Gradle & Android
+*.apk
+*.aab
+*.ap_
+*.dex
+.gradle/
+build/
+*/build/
+!gradle/wrapper/gradle-wrapper.jar
+local.properties
+
+# IntelliJ / Android Studio / VS Code
+*.iml
+.idea/
+.vscode/
+*.hprof
+captures/
+.navigation/
+.externalNativeBuild/
+.cxx/
+
+# Keystores & Secrets (NEVER commit signing keys)
+*.jks
+*.keystore
+*.p12
+*.pem
+key.properties
+google-services.json
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log
+
+# Python / ML Eval
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+ml-eval/data/raw/
+ml-eval/models/cache/

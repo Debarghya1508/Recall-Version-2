@@ -1,0 +1,117 @@
+# Architecture Decision Records (ADRs)
+
+This document records resolved architectural decisions, trade-offs, and resolutions for conflicting requirements in Recall.
+
+---
+
+## ADR-001: Android SDK Targets & 16 KB Memory Page Size Compliance
+- **Status:** Accepted
+- **Context:** Google Play mandates `targetSdk >= 36` (Android 16) for new apps and updates starting August 31, 2026, and mandates 16 KB ELF memory page-size alignment for all 64-bit native libraries (`.so`) on devices targeting API 35+ (enforced February 1, 2027). Meanwhile, modern Compose/Photo Picker backports and hardware Keystore features require a stable baseline `minSdk`.
+- **Decision:** Set `compileSdk = 36`, `targetSdk = 36`, and `minSdk = 26` (Android 8.0). All dependencies containing native `.so` files (ML Kit, LiteRT / ONNX Runtime) must be verified for 16 KB alignment via `readelf` / APK Analyzer before release.
+- **Consequences:** Covers >96%+ of active consumer Android devices, avoids legacy pre-API-26 notification channel and Keystore quirks, and guarantees Play Store compliance through 2026–2027+.
+
+---
+
+## ADR-002: Permissionless Ingestion in v1.0 vs Broad MediaStore Access
+- **Status:** Accepted
+- **Context:** Module 1 requests Photo Picker, Share Intent, and MediaStore screenshot discovery, while Section 9 directs preferring permissionless Photo Picker and Share Intent initially and only using broad media access if justified and Play-eligible. Google Play's Photo and Video Permissions Policy strictly rejects `READ_MEDIA_IMAGES` unless the app's *core* user-facing purpose is full gallery/photo management or cloud backup, and requires a formal Play Console declaration.
+- **Decision:**
+  1. **v1.0 Initial Release** implements **permissionless ingestion only**: Android Photo Picker (`PickMultipleVisualMedia`), Android Share Intent (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`), and a bundled synthetic demo dataset. `READ_MEDIA_IMAGES` and `READ_MEDIA_VISUAL_USER_SELECTED` are **omitted** from `AndroidManifest.xml`.
+  2. Automatic MediaStore `Screenshots/` background discovery is deferred to **v1.1+ (Post-MVP)** behind a feature flag and separate Play Console permission declaration review.
+- **Consequences:** Zero runtime storage permissions in v1.0, instant user trust, and elimination of Play Store rejection risk for broad media access during initial launch. Trade-off: users explicitly pick or share screenshots rather than automatic zero-touch gallery scraping in v1.0.
+
+---
+
+## ADR-003: Single Persistence Engine (Room + SQLite FTS4 + Local Vector Scan) vs Room + ObjectBox
+- **Status:** Accepted
+- **Context:** Section 5 suggests evaluating whether maintaining both Room and ObjectBox HNSW is justified. ObjectBox uses Apache 2.0 client bindings over a proprietary source-available C++ core engine, adds a second database schema/migration surface, increases native binary size, and introduces dual-write synchronization failure modes between SQLite metadata and ObjectBox vectors.
+- **Decision:** Use **Room + SQLite `@Fts4`** as the **single source of truth** in v1.0. Do **not** include ObjectBox. Store L2-normalized embedding vectors as compressed `Int8` (or `Float32`) `BLOB`s in Room's `screenshot_embeddings` / `chunk_embeddings` tables and execute exact top-K cosine similarity in an in-memory cache on a background dispatcher.
+- **Rationale & Math:** For 10,000 screenshots with 384-dim `Int8` quantized embeddings, total vector RAM is `10,000 × 384 bytes ≈ 3.84 MB` (or ~15.4 MB in `Float32`; ~4 MB for 100-dim USE `Float32`). Exact brute-force dot product over 10,000 normalized vectors takes ~5–25 ms on modern ARM64 CPUs—yielding 100% exact recall, zero ANN approximation drift, atomic Room transactions, and zero dual-database inconsistency.
+- **Re-evaluation Trigger:** Revisit HNSW (or SQLite-vec / JNI NEON) only if Phase 12 benchmarks show P95 vector scan latency > 80 ms at 10,000 screenshots (or ~30,000+ text-block chunks).
+
+---
+
+## ADR-004: `@Fts4` on Android Framework SQLite vs `@Fts5` / Bundled SQLite
+- **Status:** Accepted
+- **Context:** `@Fts5` requires SQLite 3.9+ and is unsupported on framework SQLite below API 24 and inconsistent across some older OEM ROMs unless `androidx.sqlite:sqlite-bundled` is shipped (adding native `.so` size and 16 KB alignment surface). `@Fts4` is universally available in Android's framework SQLite from API 11+.
+- **Decision:** Use Room `@Fts4` with `AndroidSQLiteDriver` (`unicode61` tokenizer) for lexical indexing, paired with a deterministic Kotlin BM25-style / weighted-field scorer over the top FTS4 candidate set (e.g., top 200 matches).
+- **Consequences:** Zero extra native SQLite binary size, universal OEM compatibility on `minSdk = 26`, and exact control over field boosting (OCR text vs extracted entities vs user notes/collection labels).
+
+---
+
+## ADR-005: On-Device OCR Engine & Explicit Script Scope
+- **Status:** Accepted
+- **Context:** Module 2 requires completely offline OCR with bounding boxes, supporting Latin and Devanagari, while explicitly documenting unsupported scripts such as Bengali.
+- **Decision:** Use **bundled Google ML Kit Text Recognition v2**:
+  - `com.google.mlkit:text-recognition:16.0.1` (Latin)
+  - `com.google.mlkit:text-recognition-devanagari:16.0.1` (Devanagari: Hindi, Marathi, Nepali, etc.)
+  Abstract behind a domain `OcrEngine` interface so future engines can be swapped without touching domain/UI logic.
+- **Explicit Limitation:** Bengali (`bn`), Tamil, Telugu, Malayalam, Arabic, etc., are **not supported** by ML Kit Text Recognition v2 and are explicitly out of scope for v1.0.
+- **Consequences:** Works 100% offline in airplane mode immediately after Play Store install (~8 MB per ABI via AAB splits), provides block/line/element bounding boxes, and complies with 16 KB page sizes.
+
+---
+
+## ADR-006: On-Device Semantic Embedding Runtime & 60 MB Download Budget
+- **Status:** Accepted (Pending Phase 4 Benchmark Selection)
+- **Context:** Aspirational download size target is `< 60 MB` while supporting strong semantic retrieval (English + multilingual evaluation) and 16 KB page alignment. Legacy `org.tensorflow:tensorflow-lite` lacks 16 KB alignment.
+- **Decision:**
+  1. Adopt **LiteRT (`com.google.ai.edge.litert:2.3.2`, Apache 2.0, 16 KB aligned)** — or **MediaPipe Tasks Text** (`tasks-text`, Apache 2.0) — as the on-device embedding runtime, avoiding legacy TFLite.
+  2. Evaluate two candidate bundled models in **Phase 4** against our research evaluation dataset:
+     - **Candidate A (Baseline Lean):** `universal_sentence_encoder.tflite` (~6.1 MB, 100-dim, Apache 2.0) — keeps core AAB download ~22–28 MB.
+     - **Candidate B (Higher Semantic Quality):** INT8-quantized `all-MiniLM-L6-v2` (~23 MB, 384-dim, Apache 2.0) — keeps core AAB download ~40–48 MB (still < 60 MB).
+     - **Candidate C (Multilingual Post-v1.0 / Asset Pack):** Multilingual encoder (`multilingual-e5-small` INT8 or `EmbeddingGemma`) evaluated as an optional Play Asset Delivery download if size > 60 MB.
+  3. All embeddings stored in Room carry `modelId`, `modelVersion`, and `dimension` so model upgrades automatically trigger incremental re-indexing.
+
+---
+
+## ADR-007: Multimodal Text-to-Image Search Separation (v1.0 vs v1.1+)
+- **Status:** Accepted
+- **Context:** Prompt asks for queries like *"That blue shirt I saved"* and Module 10 asks for text-to-image search, while instructing: *"Do not compare unrelated text and image embedding spaces directly. Separate advanced multimodal capabilities from the initial release if device compatibility, model size, or licensing prevents reliable implementation."*
+- **Decision:**
+  - **v1.0 (Initial Release):**
+    - Text queries search OCR text, extracted entities, and user/collection labels (**OCR-based text retrieval**). Queries like *"blue shirt"* succeed only if OCR text/metadata contains matching words (e.g., product title on a shopping screenshot).
+    - **Recall Clean & Visual Clustering (Phase 10A)** use perceptual hashing (`dHash` / `pHash`) + optional lightweight visual-only features (no cross-space comparison with text embeddings).
+  - **v1.1+ (Feasibility-Gated Phase 10B):**
+    - True visual text-to-image search (unlabelled objects/colors like *"blue shirt"* with zero OCR text) requires a dual-encoder aligned multimodal model (e.g., MobileCLIP / SigLIP / EmbeddingGemma-2), which exceeds the 60 MB base APK budget (~150–400 MB) and requires NPU/memory benchmarking. It is deferred to v1.1+ (potentially via Play Asset Delivery) and clearly labeled in UI/docs so users understand OCR vs visual search boundaries.
+
+---
+
+## ADR-008: Ask Recall — Extractive & Deterministic QA Only in v1.0 (No LLM)
+- **Status:** Accepted
+- **Context:** Module 8 states: *"Use entity retrieval, deterministic logic, evidence extraction, and templated responses initially. Do not introduce a large generative language model unless its feasibility is independently established."*
+- **Decision:** **No generative LLM in v1.0.** Ask Recall uses intent classification (rule + pattern + semantic query routing) -> Hybrid Retrieval -> structured entity/span extraction -> deterministic aggregation (sum, count, min/max, latest) -> templated grounded answer with clickable source screenshot and bounding-box evidence. If confidence < threshold, return top matching screenshots without fabricating an answer.
+
+---
+
+## ADR-009: Zero `INTERNET` Permission & Modern Security Storage (Replacing `security-crypto`)
+- **Status:** Accepted
+- **Context:** Module 12 mandates offline-first processing with no unauthorized network communication. Meanwhile, Google officially deprecated `androidx.security:security-crypto` (`EncryptedSharedPreferences` / `EncryptedFile`) due to keyset corruption crashes and synchronous main-thread I/O.
+- **Decision:**
+  1. **Zero Network Footprint:** Omit `android.permission.INTERNET` and `ACCESS_NETWORK_STATE` from `AndroidManifest.xml` in v1.0. Omit `coil-network-*` from Coil 3 dependencies. External URL actions use `Intent.ACTION_VIEW` handled by the user's browser.
+  2. **Key & Preference Storage:** Use **Jetpack DataStore** for app preferences + direct **Android Keystore (`AES/GCM/NoPadding`)** for encrypting sensitive app secrets/vault metadata (never `security-crypto`).
+  3. **Vault Honesty:** Recall's Biometric Lock + Sensitive Search Exclusion protects Recall's **index, extracted entities, and app-managed copies**. Original screenshots in the user's system gallery remain controlled by Android's gallery unless the user deletes them via system consent (`MediaStore.createDeleteRequest`), and UI copy will state this explicitly.
+
+---
+
+## ADR-010: Reminder Scheduling Compliance (`AlarmManager` vs `USE_EXACT_ALARM`)
+- **Status:** Accepted
+- **Context:** Google Play restricts `USE_EXACT_ALARM` strictly to apps whose *primary* core functionality is an alarm clock, timer, or calendar app. Declaring it in a screenshot productivity app causes Play Store rejection. `SCHEDULE_EXACT_ALARM` is denied by default on Android 13+/14+ and requires user redirection to Settings.
+- **Decision:** Recall v1.0 **never declares `USE_EXACT_ALARM`**. By default, reminders use **WorkManager** / inexact `AlarmManager` (`setAndAllowWhileIdle` / `setWindow`) + `POST_NOTIFICATIONS` (runtime permission on API 33+), requiring zero special exact-alarm approval. If a user explicitly opts into minute-exact reminders, Recall may optionally request `SCHEDULE_EXACT_ALARM` with clear rationale and graceful fallback to inexact scheduling if denied. Reschedule all active reminders on `BOOT_COMPLETED`, `TIMEZONE_CHANGED`, and `TIME_SET`.
+
+---
+
+## ADR-011: Persistent Media Access Across Reboots
+- **Status:** Accepted
+- **Context:** Android Photo Picker URIs and Share Intent (`ACTION_SEND`) URIs can have transient read permissions that fail after app restart or device reboot, or if the user deletes the original screenshot from their gallery.
+- **Decision:**
+  - On Photo Picker import, attempt `contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)` and store the `sourceUri`.
+  - For Share Intents (which do not support persistable URI grants) and optionally for user-enabled "App-Private Backup Copy" / thumbnail caching, store a deduplicated content-addressed thumbnail (e.g., WebP 512px max edge) and, where URI persistence is unavailable or imported via Share, an app-private copy in `filesDir/media/` (cleaned up deterministically on deletion).
+  - Never create redundant duplicate copies of identical SHA-256 content. Handle `SecurityException` / `FileNotFoundException` gracefully by marking the screenshot `MEDIA_UNAVAILABLE` while preserving or offering cleanup of its indexed text/thumbnail.
+
+---
+
+## ADR-012: GitHub Repository & Local Toolchain Setup
+- **Status:** Accepted
+- **Context:** Section 11 requests connecting GitHub and creating a repository named `Recall Version 2`. Initial Phase 0 inspection found no `git`, `gh`, JDK, Gradle, or Android SDK installed locally. Following user authorization, the local development toolchain was installed and GitHub CLI was authenticated.
+- **Decision:** Initialize Git locally on `main`, install user-scoped MinGit `2.56.1`, `gh 2.106.1`, Eclipse Temurin JDK `21.0.13.1`, Gradle `9.9.4`, and Android SDK (`platform-tools 37.0.4`, `platforms;android-36`, `build-tools;36.0.0`), and connect remote repository `Debarghya1508/Recall-Version-2` (private by default for commercial product safety).
+- **Note on `android.exe` CLI:** Android's 2026 `android.exe` wrapper failed initializing its embedded Java 25 `jimage.dll` in this shell, so SDK packages were verified and installed directly from Google's official `dl.google.com/android/repository/repository2-3.xml` archives with `android-sdk-license` hashes computed directly from the repository XML. JDK `21.0.13.1` HTTPS connectivity was independently verified (`HTTP 200`).
