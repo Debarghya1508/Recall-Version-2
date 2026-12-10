@@ -74,10 +74,7 @@ interface SearchDao {
           AND s.indexing_status = 'INDEXED'
         """,
     )
-    suspend fun findExactEntities(
-        normalizedValue: String,
-        includeSensitive: Boolean,
-    ): List<ExtractedEntityRow>
+    suspend fun findExactEntities(normalizedValue: String, includeSensitive: Boolean): List<ExtractedEntityRow>
 
     @Query("SELECT * FROM search_history ORDER BY last_searched_ms DESC LIMIT 20")
     fun observeSearchHistory(): Flow<List<SearchHistoryEntity>>

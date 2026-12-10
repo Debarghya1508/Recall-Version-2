@@ -46,8 +46,7 @@ object CommonModule {
 
     @Provides
     @InferenceDispatcher
-    fun provideInferenceDispatcher(): CoroutineDispatcher =
-        Dispatchers.Default.limitedParallelism(2)
+    fun provideInferenceDispatcher(): CoroutineDispatcher = Dispatchers.Default.limitedParallelism(2)
 
     @Provides
     @MainDispatcher

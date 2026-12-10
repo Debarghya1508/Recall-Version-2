@@ -9,8 +9,7 @@ sealed interface AppError {
 
     data class StorageIo(override val message: String) : AppError
 
-    data class MediaUnavailable(override val message: String, val screenshotId: String? = null) :
-        AppError
+    data class MediaUnavailable(override val message: String, val screenshotId: String? = null) : AppError
 
     data class DecodeFailed(override val message: String) : AppError
 

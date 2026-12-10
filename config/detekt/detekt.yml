@@ -9,9 +9,13 @@ config:
 complexity:
   LongMethod:
     threshold: 80
+    ignoreAnnotated:
+      - Composable
   LongParameterList:
     functionThreshold: 8
     constructorThreshold: 12
+    ignoreAnnotated:
+      - Composable
   TooManyFunctions:
     thresholdInFiles: 25
     thresholdInClasses: 25

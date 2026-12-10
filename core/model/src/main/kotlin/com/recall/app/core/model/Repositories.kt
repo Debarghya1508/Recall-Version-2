@@ -13,10 +13,7 @@ interface ScreenshotRepository {
 
     suspend fun cancelActiveJobs(): AppResult<Unit>
 
-    suspend fun deleteScreenshots(
-        ids: List<String>,
-        deleteSystemMedia: Boolean,
-    ): AppResult<CleanupResult>
+    suspend fun deleteScreenshots(ids: List<String>, deleteSystemMedia: Boolean): AppResult<CleanupResult>
 
     suspend fun wipeAllIndexData(): AppResult<Unit>
 }
@@ -34,10 +31,7 @@ interface AskRecallEngine {
 interface CollectionRepository {
     fun observeCollections(): Flow<List<CollectionWithCount>>
 
-    suspend fun updateScreenshotCategories(
-        screenshotId: String,
-        categoryIds: List<String>,
-    ): AppResult<Unit>
+    suspend fun updateScreenshotCategories(screenshotId: String, categoryIds: List<String>): AppResult<Unit>
 
     suspend fun createCustomCollection(name: String): AppResult<String>
 

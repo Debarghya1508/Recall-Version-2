@@ -29,10 +29,7 @@ interface EntityExtractor {
 }
 
 interface CategoryClassifier {
-    fun classify(
-        ocrDocument: OcrDocument,
-        entities: List<ExtractedEntity>,
-    ): Map<SmartCategory, Float>
+    fun classify(ocrDocument: OcrDocument, entities: List<ExtractedEntity>): Map<SmartCategory, Float>
 }
 
 interface PerceptualHasher {

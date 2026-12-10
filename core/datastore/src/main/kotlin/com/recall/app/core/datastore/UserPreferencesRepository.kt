@@ -33,11 +33,7 @@ data class UserPreferences(
 )
 
 @Singleton
-class UserPreferencesRepository
-@Inject
-constructor(
-    @ApplicationContext private val context: Context,
-) {
+class UserPreferencesRepository @Inject constructor(@ApplicationContext private val context: Context) {
     private object Keys {
         val onboardingCompleted = booleanPreferencesKey("onboarding_completed")
         val themeMode = stringPreferencesKey("theme_mode")
@@ -46,20 +42,17 @@ constructor(
         val includeSensitiveInSearch = booleanPreferencesKey("include_sensitive_in_search")
     }
 
-    val preferences: Flow<UserPreferences> =
-        context.recallDataStore.data.map { prefs ->
-            UserPreferences(
-                onboardingCompleted = prefs[Keys.onboardingCompleted] ?: false,
-                themeMode =
-                prefs[Keys.themeMode]?.let {
-                    runCatching { ThemeMode.valueOf(it) }.getOrNull()
-                }
-                    ?: ThemeMode.DARK,
-                biometricLockEnabled = prefs[Keys.biometricLockEnabled] ?: false,
-                lockTimeoutSeconds = prefs[Keys.lockTimeoutSeconds] ?: 0,
-                includeSensitiveInSearch = prefs[Keys.includeSensitiveInSearch] ?: false,
-            )
-        }
+    val preferences: Flow<UserPreferences> = context.recallDataStore.data.map { prefs ->
+        UserPreferences(
+            onboardingCompleted = prefs[Keys.onboardingCompleted] ?: false,
+            themeMode =
+            prefs[Keys.themeMode]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+                ?: ThemeMode.DARK,
+            biometricLockEnabled = prefs[Keys.biometricLockEnabled] ?: false,
+            lockTimeoutSeconds = prefs[Keys.lockTimeoutSeconds] ?: 0,
+            includeSensitiveInSearch = prefs[Keys.includeSensitiveInSearch] ?: false,
+        )
+    }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {
         context.recallDataStore.edit { it[Keys.onboardingCompleted] = completed }
@@ -71,5 +64,13 @@ constructor(
 
     suspend fun setBiometricLockEnabled(enabled: Boolean) {
         context.recallDataStore.edit { it[Keys.biometricLockEnabled] = enabled }
+    }
+
+    suspend fun setLockTimeoutSeconds(seconds: Int) {
+        context.recallDataStore.edit { it[Keys.lockTimeoutSeconds] = seconds }
+    }
+
+    suspend fun setIncludeSensitiveInSearch(include: Boolean) {
+        context.recallDataStore.edit { it[Keys.includeSensitiveInSearch] = include }
     }
 }

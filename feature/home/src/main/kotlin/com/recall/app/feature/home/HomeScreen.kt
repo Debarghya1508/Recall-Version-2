@@ -1,34 +1,270 @@
 package com.recall.app.feature.home
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.recall.app.core.database.dao.MemoryClusterDao
+import com.recall.app.core.database.dao.ReminderDao
+import com.recall.app.core.database.dao.ScreenshotDao
+import com.recall.app.core.model.IndexingStatus
+import com.recall.app.core.model.MediaStatus
+import com.recall.app.core.model.ScreenshotSummary
+import com.recall.app.core.ui.components.RecallEmptyState
+import com.recall.app.core.ui.components.RecallSearchPill
+import com.recall.app.core.ui.components.ScreenshotGridCard
+import com.recall.app.core.ui.theme.RecallSpacing
+import com.recall.app.core.ui.theme.RecallThemeTokens
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+
+@Immutable
+data class HomeUiState(
+    val totalIndexedCount: Int = 0,
+    val activeJobsCount: Int = 0,
+    val remindersCount: Int = 0,
+    val clustersCount: Int = 0,
+    val recentScreenshots: List<ScreenshotSummary> = emptyList(),
+)
+
+@HiltViewModel
+class HomeViewModel @Inject constructor(
+    screenshotDao: ScreenshotDao,
+    reminderDao: ReminderDao,
+    memoryClusterDao: MemoryClusterDao,
+) : ViewModel() {
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        screenshotDao.observeAll(includeSensitive = false),
+        screenshotDao.observeIncompleteJobs(),
+        reminderDao.observeReminders(),
+        memoryClusterDao.observeClusters(),
+    ) { screenshots, jobs, reminders, clusters ->
+        HomeUiState(
+            totalIndexedCount = screenshots.size,
+            activeJobsCount = jobs.size,
+            remindersCount = reminders.size,
+            clustersCount = clusters.size,
+            recentScreenshots = screenshots.take(10).map { entity ->
+                ScreenshotSummary(
+                    id = entity.id,
+                    thumbnailPath = entity.thumbnailPath,
+                    sourceUri = entity.sourceUri,
+                    mediaStatus = MediaStatus.valueOf(entity.mediaStatus),
+                    indexingStatus = IndexingStatus.valueOf(entity.indexingStatus),
+                    capturedAtMs = entity.capturedAtMs,
+                    contentDateMs = entity.contentDateMs,
+                    isFavorite = entity.isFavorite,
+                    isSensitive = entity.isSensitive,
+                    isDemo = entity.isDemo,
+                    categories = emptyList(),
+                )
+            },
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = HomeUiState(),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    onOpenSearch: () -> Unit,
+    onOpenIndexing: () -> Unit,
+    onOpenReminders: () -> Unit,
+    onOpenMemories: () -> Unit,
+    onOpenClean: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenScreenshot: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: HomeViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = { Text("Recall", style = MaterialTheme.typography.headlineSmall) },
+                actions = {
+                    if (state.activeJobsCount > 0) {
+                        IconButton(onClick = onOpenIndexing) {
+                            Icon(Icons.Default.Sync, contentDescription = "Indexing queue")
+                        }
+                    }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Default.Settings, contentDescription = "Settings")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = onOpenIndexing,
+                icon = { Icon(Icons.Default.AddPhotoAlternate, contentDescription = null) },
+                text = { Text("Import") },
+            )
+        },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+            contentPadding = PaddingValues(RecallSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(RecallSpacing.lg),
+        ) {
+            item {
+                RecallSearchPill(
+                    placeholder = "Search receipts, tickets, code, deadlines...",
+                    onClick = onOpenSearch,
+                )
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(RecallSpacing.md),
+                ) {
+                    QuickHubCard(
+                        icon = Icons.Default.NotificationsActive,
+                        title = "Reminders",
+                        subtitle = "${state.remindersCount} scheduled",
+                        onClick = onOpenReminders,
+                        modifier = Modifier.weight(1f),
+                    )
+                    QuickHubCard(
+                        icon = Icons.Default.Hub,
+                        title = "Memories",
+                        subtitle = "${state.clustersCount} clusters",
+                        onClick = onOpenMemories,
+                        modifier = Modifier.weight(1f),
+                    )
+                    QuickHubCard(
+                        icon = Icons.Default.CleaningServices,
+                        title = "Clean",
+                        subtitle = "Duplicates",
+                        onClick = onOpenClean,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            if (state.recentScreenshots.isEmpty()) {
+                item {
+                    RecallEmptyState(
+                        icon = Icons.Default.PhotoLibrary,
+                        title = "Your visual memory is empty",
+                        description = "Import screenshots via Photo Picker or Share Intent. Offline OCR, " +
+                            "semantic search, and entity extraction start automatically in Phase 3.",
+                        primaryActionLabel = "Open Import & Queue",
+                        onPrimaryAction = onOpenIndexing,
+                    )
+                }
+            } else {
+                item {
+                    Text(
+                        text = "Recent Captures (${state.totalIndexedCount})",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(modifier = Modifier.height(RecallSpacing.md))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(RecallSpacing.md)) {
+                        items(state.recentScreenshots, key = { it.id }) { item ->
+                            ScreenshotGridCard(
+                                screenshot = item,
+                                onClick = { onOpenScreenshot(item.id) },
+                                modifier = Modifier.width(136.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
-fun HomeScreen(modifier: Modifier = Modifier) {
-    Column(
+private fun QuickHubCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, RecallThemeTokens.extendedColors.hairlineBorder),
         modifier = modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(role = Role.Button, onClick = onClick),
     ) {
-        Text(
-            text = "Recall Visual Memory",
-            style = MaterialTheme.typography.headlineSmall,
-        )
-        Text(
-            text = "No screenshots indexed yet. Ingestion & UI arrive in Phases 2–3.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp),
-        )
+        Column(
+            modifier = Modifier.padding(RecallSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(text = title, style = MaterialTheme.typography.labelLarge)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }

@@ -24,17 +24,9 @@ data class ScreenshotDetail(
     val entities: List<ExtractedEntity>,
 )
 
-data class IndexingJobStatus(
-    val screenshotId: String,
-    val status: IndexingStatus,
-    val failureReason: String?,
-)
+data class IndexingJobStatus(val screenshotId: String, val status: IndexingStatus, val failureReason: String?)
 
-data class ImportBatchSummary(
-    val enqueuedCount: Int,
-    val deduplicatedSkippedCount: Int,
-    val failedCount: Int,
-)
+data class ImportBatchSummary(val enqueuedCount: Int, val deduplicatedSkippedCount: Int, val failedCount: Int)
 
 data class CleanupResult(val removedFromRecallCount: Int, val freedBytesEstimate: Long)
 
@@ -70,10 +62,7 @@ enum class SearchEmptyReason {
     SENSITIVE_EXCLUDED,
 }
 
-data class SearchResponse(
-    val results: List<SearchResultItem>,
-    val emptyReason: SearchEmptyReason? = null,
-)
+data class SearchResponse(val results: List<SearchResultItem>, val emptyReason: SearchEmptyReason? = null)
 
 data class QaResponse(
     val answerText: String?,
