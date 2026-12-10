@@ -8,7 +8,11 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import dagger.Binds
+import dagger.Module
+import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -32,8 +36,23 @@ data class UserPreferences(
     val includeSensitiveInSearch: Boolean = false,
 )
 
+interface UserPreferencesRepository {
+    val preferences: Flow<UserPreferences>
+
+    suspend fun setOnboardingCompleted(completed: Boolean)
+
+    suspend fun setThemeMode(mode: ThemeMode)
+
+    suspend fun setBiometricLockEnabled(enabled: Boolean)
+
+    suspend fun setLockTimeoutSeconds(seconds: Int)
+
+    suspend fun setIncludeSensitiveInSearch(include: Boolean)
+}
+
 @Singleton
-class UserPreferencesRepository @Inject constructor(@ApplicationContext private val context: Context) {
+class DataStoreUserPreferencesRepository @Inject constructor(@param:ApplicationContext private val context: Context) :
+    UserPreferencesRepository {
     private object Keys {
         val onboardingCompleted = booleanPreferencesKey("onboarding_completed")
         val themeMode = stringPreferencesKey("theme_mode")
@@ -42,7 +61,7 @@ class UserPreferencesRepository @Inject constructor(@ApplicationContext private 
         val includeSensitiveInSearch = booleanPreferencesKey("include_sensitive_in_search")
     }
 
-    val preferences: Flow<UserPreferences> = context.recallDataStore.data.map { prefs ->
+    override val preferences: Flow<UserPreferences> = context.recallDataStore.data.map { prefs ->
         UserPreferences(
             onboardingCompleted = prefs[Keys.onboardingCompleted] ?: false,
             themeMode =
@@ -54,23 +73,31 @@ class UserPreferencesRepository @Inject constructor(@ApplicationContext private 
         )
     }
 
-    suspend fun setOnboardingCompleted(completed: Boolean) {
+    override suspend fun setOnboardingCompleted(completed: Boolean) {
         context.recallDataStore.edit { it[Keys.onboardingCompleted] = completed }
     }
 
-    suspend fun setThemeMode(mode: ThemeMode) {
+    override suspend fun setThemeMode(mode: ThemeMode) {
         context.recallDataStore.edit { it[Keys.themeMode] = mode.name }
     }
 
-    suspend fun setBiometricLockEnabled(enabled: Boolean) {
+    override suspend fun setBiometricLockEnabled(enabled: Boolean) {
         context.recallDataStore.edit { it[Keys.biometricLockEnabled] = enabled }
     }
 
-    suspend fun setLockTimeoutSeconds(seconds: Int) {
+    override suspend fun setLockTimeoutSeconds(seconds: Int) {
         context.recallDataStore.edit { it[Keys.lockTimeoutSeconds] = seconds }
     }
 
-    suspend fun setIncludeSensitiveInSearch(include: Boolean) {
+    override suspend fun setIncludeSensitiveInSearch(include: Boolean) {
         context.recallDataStore.edit { it[Keys.includeSensitiveInSearch] = include }
     }
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class DatastoreModule {
+    @Binds
+    @Singleton
+    abstract fun bindUserPreferencesRepository(impl: DataStoreUserPreferencesRepository): UserPreferencesRepository
 }

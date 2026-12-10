@@ -238,6 +238,41 @@ fun ConfidenceBadge(confidence: ConfidenceLevel, modifier: Modifier = Modifier) 
 }
 
 @Composable
+fun ScreenshotThumbnailBox(screenshot: ScreenshotSummary, modifier: Modifier = Modifier) {
+    Box(modifier = modifier) {
+        if (screenshot.isSensitive) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = "Sensitive screenshot masked",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Sensitive",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            AsyncImage(
+                model = screenshot.thumbnailPath ?: screenshot.sourceUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
 fun ScreenshotGridCard(screenshot: ScreenshotSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -259,35 +294,7 @@ fun ScreenshotGridCard(screenshot: ScreenshotSummary, onClick: () -> Unit, modif
                 .fillMaxWidth()
                 .aspectRatio(0.75f),
         ) {
-            if (screenshot.isSensitive) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = "Sensitive screenshot masked",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Sensitive",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            } else {
-                AsyncImage(
-                    model = screenshot.thumbnailPath ?: screenshot.sourceUri,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+            ScreenshotThumbnailBox(screenshot = screenshot, modifier = Modifier.fillMaxSize())
 
             if (screenshot.isFavorite) {
                 Surface(

@@ -46,6 +46,7 @@ data class SearchQuery(
     val rawText: String,
     val categoryFilter: Set<String> = emptySet(),
     val includeSensitive: Boolean = false,
+    val preferContentDate: Boolean? = null,
     val limit: Int = 50,
 )
 

@@ -274,14 +274,19 @@ private fun RecallNavHost(navController: androidx.navigation.NavHostController, 
         }
         composable<RecallRoute.Search> {
             SearchScreen(
-                onSubmitQuery = { query -> navController.navigate(RecallRoute.SearchResults(query)) },
+                onSubmitQuery = { query, preferContentDate ->
+                    navController.navigate(RecallRoute.SearchResults(query, preferContentDate))
+                },
             )
         }
         composable<RecallRoute.SearchResults> { entry ->
             val route: RecallRoute.SearchResults = entry.toRoute()
             SearchResultsScreen(
                 initialQuery = route.query,
+                initialPreferContentDate = route.preferContentDate,
                 onBack = { navController.popBackStack() },
+                onOpenScreenshot = { id -> navController.navigate(RecallRoute.LensDetail(id)) },
+                onOpenIndexing = { navController.navigate(RecallRoute.Indexing) },
             )
         }
         composable<RecallRoute.LensDetail> { entry ->

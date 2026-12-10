@@ -5,6 +5,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.recall.app.core.common.IoDispatcher
 import com.recall.app.core.media.MediaIngestionCoordinator
+import com.recall.app.core.model.SearchRepository
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
@@ -24,6 +25,9 @@ class RecallApplication :
     lateinit var ingestionCoordinator: MediaIngestionCoordinator
 
     @Inject
+    lateinit var searchRepository: SearchRepository
+
+    @Inject
     @IoDispatcher
     lateinit var ioDispatcher: CoroutineDispatcher
 
@@ -40,6 +44,7 @@ class RecallApplication :
         appScope.launch {
             ingestionCoordinator.recoverInterruptedJobs()
             ingestionCoordinator.enqueueStaleEmbeddingReindex()
+            searchRepository.warmupVectorIndex()
         }
     }
 }

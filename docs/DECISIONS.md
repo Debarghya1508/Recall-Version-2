@@ -134,3 +134,14 @@ This document records resolved architectural decisions, trade-offs, and resoluti
   2. **Bundled Model:** Bundle INT8-quantized `all-MiniLM-L6-v2-int8.tflite` (`23,719,920` bytes, 384-dim, Apache 2.0, `NeuML/all-MiniLM-L6-v2-litert`) + `vocab.txt` (`231,508` bytes, 30,522 tokens) under `:core:ai/src/main/assets/models/`, tokenized in pure Kotlin (`WordPieceTokenizer`, `[CLS]`..`[SEP]`, `maxSeqLen = 256`) and chunked block-wise via `TextChunker` (`-1` summary + up to 8 overlapping block chunks).
   3. **Storage & Re-indexing:** Store L2-normalized `Int8` quantized vectors (`INT8_L2` scale + `ByteArray`) in Room (`embeddings`), served at query time by `InMemoryVectorIndex` (`:core:retrieval`). Incremental background updates run via `ReindexEmbeddingsWorker` without re-running OCR whenever `embedding_model_version` increases.
 - **Consequences & Trade-offs:** Keeps single-ABI Play delivery lean alongside bundled ML Kit OCR; trades English-focused dense semantics (`all-MiniLM-L6-v2`) over larger multilingual dense models (~95+ MB), while Devanagari/Hindi screenshots remain lexically searchable via ML Kit Devanagari OCR + SQLite `@Fts4` (`unicode61`) in Phase 5 and upgradeable later via `embedding_model_version`.
+
+---
+
+## ADR-015: Hybrid Retrieval Candidate Hydration & FTS4 Query Guardrails
+- **Status:** Accepted
+- **Context:** In Phase 5, `SearchRepositoryImpl` must return P95 < 300 ms across up to 10,000 screenshots without crashing on special punctuation (`@`, `₹`, `:`, `-`) inside SQLite `@Fts4` `MATCH`, without scanning the FTS4 virtual table via unindexed `screenshot_id` joins, and without losing exact ID/amount accuracy before Phase 7 populates `extracted_entities`.
+- **Decision:**
+  1. **Sanitized FTS4 Query Construction:** `QueryParser` strips FTS operators and special characters (`@`, `₹`, punctuation), splitting identifiers into safe alphanumeric/Unicode tokens joined by `OR` with prefix matching (`token*` for length >= 3).
+  2. **Indexed Hydration Path:** `SearchDao.loadSearchCandidates` joins only primary-key-indexed `ocr_documents`, fetching `ocr_blocks`, `extracted_entities`, and `screenshot_categories` via indexed `IN (:ids)` batch queries rather than joining the `@Fts4` virtual table.
+  3. **In-Text Fallback Constraint Matching & Vector Sync:** `ConstraintMatcher` checks both `extracted_entities` and normalized OCR text for exact IDs, monetary ranges/tolerances, and named months/days while keeping strict `0.25x` mismatch penalty (`HybridRanker`). `SearchRepositoryImpl` checks `countIndexedEmbeddings()` vs `InMemoryVectorIndex.entryCount()` so newly imported screenshots stay synced across separate `:core:media` and `:core:retrieval` modules.
+  4. **Testability Interface:** Extract `UserPreferencesRepository` as an interface in `:core:datastore` backed by `DataStoreUserPreferencesRepository` so Search/Settings ViewModels test purely on the JVM.

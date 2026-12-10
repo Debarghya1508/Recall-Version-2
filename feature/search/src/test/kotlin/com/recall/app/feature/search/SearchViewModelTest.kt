@@ -73,5 +73,24 @@ class SearchViewModelTest {
         override suspend fun clearSearchHistory() {
             history.value = emptyList()
         }
+
+        override suspend fun countTotalIndexed(): Int = 0
+        override suspend fun countIndexedEmbeddings(): Int = 0
+        override suspend fun countVisibleIndexed(includeSensitive: Boolean): Int = 0
+        override suspend fun findIdsByDateWindow(startMs: Long, endMs: Long, includeSensitive: Boolean, limit: Int) =
+            emptyList<String>()
+        override suspend fun findIdsByCollectionIds(
+            collectionIds: List<String>,
+            includeSensitive: Boolean,
+            limit: Int,
+        ) = emptyList<String>()
+        override suspend fun findRecentIndexedIds(includeSensitive: Boolean, limit: Int) = emptyList<String>()
+        override suspend fun loadSearchCandidates(ids: List<String>, includeSensitive: Boolean) =
+            emptyList<com.recall.app.core.database.dao.SearchCandidateRow>()
+        override suspend fun loadTopBlocksForScreenshots(ids: List<String>) =
+            emptyList<com.recall.app.core.database.dao.SearchBlockRow>()
+        override suspend fun loadEntitiesForScreenshots(ids: List<String>) = emptyList<ExtractedEntityRow>()
+        override suspend fun loadCategoryRefsForScreenshots(ids: List<String>) =
+            emptyList<com.recall.app.core.database.dao.ScreenshotCategoryRefRow>()
     }
 }

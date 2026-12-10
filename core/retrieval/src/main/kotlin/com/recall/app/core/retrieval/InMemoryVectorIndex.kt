@@ -130,6 +130,10 @@ class InMemoryVectorIndex @Inject constructor(
 
     fun isWarmedUp(): Boolean = warmedUp
 
+    suspend fun entryCount(): Int = mutex.withLock {
+        entriesByScreenshot.values.sumOf { it.size }
+    }
+
     private fun EmbeddingEntity.toVectorEntry() = VectorEntry(
         screenshotId = screenshotId,
         chunkIndex = chunkIndex,

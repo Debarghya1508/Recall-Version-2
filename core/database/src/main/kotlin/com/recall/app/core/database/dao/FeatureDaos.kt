@@ -12,6 +12,24 @@ import com.recall.app.core.database.entity.ReminderEntity
 import com.recall.app.core.database.entity.SearchHistoryEntity
 import kotlinx.coroutines.flow.Flow
 
+data class SearchCandidateRow(
+    val id: String,
+    val thumbnailPath: String?,
+    val sourceUri: String?,
+    val mediaStatus: String,
+    val indexingStatus: String,
+    val capturedAtMs: Long,
+    val contentDateMs: Long?,
+    val isFavorite: Boolean,
+    val isSensitive: Boolean,
+    val isDemo: Boolean,
+    val normalizedText: String,
+)
+
+data class SearchBlockRow(val id: String, val screenshotId: String, val blockIndex: Int, val text: String)
+
+data class ScreenshotCategoryRefRow(val screenshotId: String, val collectionId: String)
+
 data class CollectionCountRow(
     val id: String,
     val name: String,
@@ -84,6 +102,114 @@ interface SearchDao {
 
     @Query("DELETE FROM search_history")
     suspend fun clearSearchHistory()
+
+    @Query("SELECT COUNT(*) FROM screenshots WHERE indexing_status = 'INDEXED'")
+    suspend fun countTotalIndexed(): Int
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM embeddings e
+        INNER JOIN screenshots s ON s.id = e.screenshot_id
+        WHERE s.indexing_status = 'INDEXED'
+        """,
+    )
+    suspend fun countIndexedEmbeddings(): Int
+
+    @Query(
+        "SELECT COUNT(*) FROM screenshots " +
+            "WHERE indexing_status = 'INDEXED' AND (:includeSensitive = 1 OR is_sensitive = 0)",
+    )
+    suspend fun countVisibleIndexed(includeSensitive: Boolean): Int
+
+    @Query(
+        """
+        SELECT id FROM screenshots
+        WHERE indexing_status = 'INDEXED'
+          AND (:includeSensitive = 1 OR is_sensitive = 0)
+          AND (
+              (captured_at_ms BETWEEN :startMs AND :endMs)
+              OR (content_date_ms IS NOT NULL AND content_date_ms BETWEEN :startMs AND :endMs)
+          )
+        ORDER BY captured_at_ms DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun findIdsByDateWindow(startMs: Long, endMs: Long, includeSensitive: Boolean, limit: Int): List<String>
+
+    @Query(
+        """
+        SELECT DISTINCT sc.screenshot_id FROM screenshot_categories sc
+        INNER JOIN screenshots s ON s.id = sc.screenshot_id
+        WHERE s.indexing_status = 'INDEXED'
+          AND (:includeSensitive = 1 OR s.is_sensitive = 0)
+          AND sc.collection_id IN (:collectionIds)
+        LIMIT :limit
+        """,
+    )
+    suspend fun findIdsByCollectionIds(
+        collectionIds: List<String>,
+        includeSensitive: Boolean,
+        limit: Int,
+    ): List<String>
+
+    @Query(
+        """
+        SELECT id FROM screenshots
+        WHERE indexing_status = 'INDEXED'
+          AND (:includeSensitive = 1 OR is_sensitive = 0)
+        ORDER BY captured_at_ms DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun findRecentIndexedIds(includeSensitive: Boolean, limit: Int): List<String>
+
+    @Query(
+        """
+        SELECT s.id AS id,
+               s.thumbnail_path AS thumbnailPath,
+               s.source_uri AS sourceUri,
+               s.media_status AS mediaStatus,
+               s.indexing_status AS indexingStatus,
+               s.captured_at_ms AS capturedAtMs,
+               s.content_date_ms AS contentDateMs,
+               s.is_favorite AS isFavorite,
+               s.is_sensitive AS isSensitive,
+               s.is_demo AS isDemo,
+               COALESCE(od.normalized_text, '') AS normalizedText
+        FROM screenshots s
+        LEFT JOIN ocr_documents od ON od.screenshot_id = s.id
+        WHERE s.id IN (:ids)
+          AND s.indexing_status = 'INDEXED'
+          AND (:includeSensitive = 1 OR s.is_sensitive = 0)
+        """,
+    )
+    suspend fun loadSearchCandidates(ids: List<String>, includeSensitive: Boolean): List<SearchCandidateRow>
+
+    @Query(
+        """
+        SELECT id AS id,
+               screenshot_id AS screenshotId,
+               block_index AS blockIndex,
+               text AS text
+        FROM ocr_blocks
+        WHERE screenshot_id IN (:ids) AND block_index <= 2
+        ORDER BY block_index ASC
+        """,
+    )
+    suspend fun loadTopBlocksForScreenshots(ids: List<String>): List<SearchBlockRow>
+
+    @Query("SELECT * FROM extracted_entities WHERE screenshot_id IN (:ids)")
+    suspend fun loadEntitiesForScreenshots(ids: List<String>): List<ExtractedEntityRow>
+
+    @Query(
+        """
+        SELECT screenshot_id AS screenshotId,
+               collection_id AS collectionId
+        FROM screenshot_categories
+        WHERE screenshot_id IN (:ids)
+        """,
+    )
+    suspend fun loadCategoryRefsForScreenshots(ids: List<String>): List<ScreenshotCategoryRefRow>
 }
 
 @Dao
