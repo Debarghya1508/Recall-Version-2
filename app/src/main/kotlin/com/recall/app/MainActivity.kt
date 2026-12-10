@@ -1,5 +1,7 @@
 package com.recall.app
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,9 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.content.IntentCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -30,6 +34,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.recall.app.core.datastore.ThemeMode
 import com.recall.app.core.datastore.UserPreferencesRepository
+import com.recall.app.core.media.ImportedSource
+import com.recall.app.core.media.MediaIngestionCoordinator
+import com.recall.app.core.model.ScreenshotSourceType
 import com.recall.app.core.ui.navigation.RecallBottomBar
 import com.recall.app.core.ui.navigation.RecallNavigationRail
 import com.recall.app.core.ui.navigation.RecallRoute
@@ -54,10 +61,13 @@ import com.recall.app.feature.settings.SettingsScreen
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 @Immutable
 data class MainUiState(
@@ -67,7 +77,10 @@ data class MainUiState(
 )
 
 @HiltViewModel
-class MainViewModel @Inject constructor(preferencesRepository: UserPreferencesRepository) : ViewModel() {
+class MainViewModel @Inject constructor(
+    preferencesRepository: UserPreferencesRepository,
+    private val ingestionCoordinator: MediaIngestionCoordinator,
+) : ViewModel() {
     val uiState: StateFlow<MainUiState> = preferencesRepository.preferences
         .map { prefs ->
             MainUiState(
@@ -81,6 +94,20 @@ class MainViewModel @Inject constructor(preferencesRepository: UserPreferencesRe
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = MainUiState(),
         )
+
+    private val _openIndexingTrigger = MutableStateFlow(0)
+    val openIndexingTrigger: StateFlow<Int> = _openIndexingTrigger.asStateFlow()
+
+    fun ingestSharedUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val sources = uris.map { uri ->
+                ImportedSource(uri.toString(), ScreenshotSourceType.SHARE_INTENT)
+            }
+            ingestionCoordinator.enqueueImport(sources)
+            _openIndexingTrigger.value += 1
+        }
+    }
 }
 
 @AndroidEntryPoint
@@ -93,8 +120,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        handleShareIntent(intent)
+
         setContent {
             val state by mainViewModel.uiState.collectAsStateWithLifecycle()
+            val openIndexingTrigger by mainViewModel.openIndexingTrigger.collectAsStateWithLifecycle()
+
             if (!state.isLoading) {
                 val useDarkTheme = when (state.themeMode) {
                     ThemeMode.DARK -> true
@@ -102,18 +133,51 @@ class MainActivity : ComponentActivity() {
                     ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 }
                 RecallTheme(darkTheme = useDarkTheme) {
-                    RecallNavShell(onboardingCompleted = state.onboardingCompleted)
+                    RecallNavShell(
+                        onboardingCompleted = state.onboardingCompleted,
+                        openIndexingTrigger = openIndexingTrigger,
+                    )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShareIntent(intent)
+    }
+
+    private fun handleShareIntent(intent: Intent?) {
+        if (intent == null) return
+        val uris = when (intent.action) {
+            Intent.ACTION_SEND -> {
+                IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                    ?.let { listOf(it) }
+                    ?: emptyList()
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                    ?: emptyList()
+            }
+            else -> emptyList()
+        }
+        if (uris.isNotEmpty()) {
+            mainViewModel.ingestSharedUris(uris)
         }
     }
 }
 
 @Composable
-private fun RecallNavShell(onboardingCompleted: Boolean) {
+private fun RecallNavShell(onboardingCompleted: Boolean, openIndexingTrigger: Int) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDest = backStackEntry?.destination
+
+    LaunchedEffect(openIndexingTrigger) {
+        if (openIndexingTrigger > 0) {
+            navController.navigate(RecallRoute.Indexing) { launchSingleTop = true }
+        }
+    }
 
     val topLevelDest = when {
         currentDest?.hasRoute<RecallRoute.Home>() == true -> TopLevelDestination.HOME
@@ -210,9 +274,7 @@ private fun RecallNavHost(navController: androidx.navigation.NavHostController, 
         }
         composable<RecallRoute.Search> {
             SearchScreen(
-                onSubmitQuery = { query ->
-                    navController.navigate(RecallRoute.SearchResults(query))
-                },
+                onSubmitQuery = { query -> navController.navigate(RecallRoute.SearchResults(query)) },
             )
         }
         composable<RecallRoute.SearchResults> { entry ->
@@ -231,9 +293,7 @@ private fun RecallNavHost(navController: androidx.navigation.NavHostController, 
         }
         composable<RecallRoute.Collections> {
             CollectionsScreen(
-                onOpenCollection = { id ->
-                    navController.navigate(RecallRoute.CollectionDetail(id))
-                },
+                onOpenCollection = { id -> navController.navigate(RecallRoute.CollectionDetail(id)) },
             )
         }
         composable<RecallRoute.CollectionDetail> { entry ->

@@ -1,8 +1,11 @@
 package com.recall.app.core.common
 
+import android.content.Context
+import android.content.pm.ApplicationInfo
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Qualifier
 import javax.inject.Singleton
@@ -55,4 +58,11 @@ object CommonModule {
     @Provides
     @Singleton
     fun provideTimeProvider(): TimeProvider = SystemTimeProvider()
+
+    @Provides
+    @Singleton
+    fun provideRecallLogger(@ApplicationContext context: Context): RecallLogger {
+        val isDebug = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        return AndroidRecallLogger(isDebug = isDebug)
+    }
 }

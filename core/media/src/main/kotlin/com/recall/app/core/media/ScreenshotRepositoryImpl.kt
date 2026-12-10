@@ -1,0 +1,199 @@
+package com.recall.app.core.media
+
+import android.content.Context
+import androidx.work.WorkManager
+import com.recall.app.core.common.IoDispatcher
+import com.recall.app.core.common.RecallLogger
+import com.recall.app.core.database.dao.ScreenshotDao
+import com.recall.app.core.database.entity.OcrBlockEntity
+import com.recall.app.core.database.entity.OcrDocumentEntity
+import com.recall.app.core.database.entity.ScreenshotEntity
+import com.recall.app.core.model.AppError
+import com.recall.app.core.model.AppResult
+import com.recall.app.core.model.CleanupResult
+import com.recall.app.core.model.IndexingJobStatus
+import com.recall.app.core.model.IndexingStatus
+import com.recall.app.core.model.MediaStatus
+import com.recall.app.core.model.NormalizedRect
+import com.recall.app.core.model.OcrBlock
+import com.recall.app.core.model.OcrDocument
+import com.recall.app.core.model.OcrScript
+import com.recall.app.core.model.ScreenshotDetail
+import com.recall.app.core.model.ScreenshotRepository
+import com.recall.app.core.model.ScreenshotSummary
+import dagger.Binds
+import dagger.Module
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+
+@Singleton
+class ScreenshotRepositoryImpl @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val screenshotDao: ScreenshotDao,
+    private val ingestionCoordinator: MediaIngestionCoordinator,
+    private val logger: RecallLogger,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+) : ScreenshotRepository {
+
+    override fun observeAll(includeSensitive: Boolean): Flow<List<ScreenshotSummary>> =
+        screenshotDao.observeAll(includeSensitive).map { list -> list.map { it.toSummary() } }
+
+    override fun observeById(id: String): Flow<ScreenshotDetail?> = combine(
+        screenshotDao.observeById(id),
+        screenshotDao.observeOcrDocument(id),
+        screenshotDao.observeOcrBlocks(id),
+    ) { entity, ocrDoc, blocks ->
+        entity?.let { row ->
+            ScreenshotDetail(
+                summary = row.toSummary(),
+                privateMediaPath = row.privateMediaPath,
+                width = row.width,
+                height = row.height,
+                fileSizeBytes = row.fileSizeBytes,
+                ocrDocument = ocrDoc?.toModel(blocks),
+                entities = emptyList(),
+            )
+        }
+    }
+
+    override fun observeIndexingJobs(): Flow<List<IndexingJobStatus>> =
+        screenshotDao.observeIncompleteJobs().map { rows ->
+            rows.map { row ->
+                IndexingJobStatus(
+                    screenshotId = row.id,
+                    status = IndexingStatus.valueOf(row.indexingStatus),
+                    failureReason = row.failureReason,
+                )
+            }
+        }
+
+    override suspend fun retryFailedJobs(): AppResult<Int> = withContext(ioDispatcher) {
+        runCatching {
+            val resetCount = screenshotDao.markFailedAsQueued()
+            ingestionCoordinator.recoverInterruptedJobs()
+            AppResult.Success(resetCount)
+        }.getOrElse { error ->
+            logger.e(TAG, "retryFailedJobs failed", error)
+            AppResult.Failure(AppError.StorageIo("Failed retrying jobs"))
+        }
+    }
+
+    override suspend fun cancelActiveJobs(): AppResult<Unit> = withContext(ioDispatcher) {
+        runCatching {
+            WorkManager.getInstance(context).cancelAllWorkByTag(IndexScreenshotWorker.WORK_TAG_INDEXING)
+            AppResult.Success(Unit)
+        }.getOrElse { error ->
+            logger.e(TAG, "cancelActiveJobs failed", error)
+            AppResult.Failure(AppError.Unexpected("Failed cancelling indexing jobs"))
+        }
+    }
+
+    override suspend fun deleteScreenshots(ids: List<String>, deleteSystemMedia: Boolean): AppResult<CleanupResult> =
+        withContext(ioDispatcher) {
+            if (ids.isEmpty()) return@withContext AppResult.Success(CleanupResult(0, 0L))
+            runCatching {
+                val items = screenshotDao.findByIds(ids)
+                var freed = 0L
+                items.forEach { item ->
+                    item.privateMediaPath?.let { path ->
+                        val f = File(path)
+                        if (f.exists()) {
+                            freed += f.length()
+                            f.delete()
+                        }
+                    }
+                    item.thumbnailPath?.let { path ->
+                        File(path).delete()
+                    }
+                }
+                val deleted = screenshotDao.deleteByIds(ids)
+                AppResult.Success(CleanupResult(removedFromRecallCount = deleted, freedBytesEstimate = freed))
+            }.getOrElse { error ->
+                logger.e(TAG, "deleteScreenshots failed", error)
+                AppResult.Failure(AppError.StorageIo("Failed removing screenshots"))
+            }
+        }
+
+    override suspend fun wipeAllIndexData(): AppResult<Unit> = withContext(ioDispatcher) {
+        runCatching {
+            cancelActiveJobs()
+            screenshotDao.deleteAllScreenshots()
+            File(context.filesDir, SafeBitmapDecoder.MEDIA_DIR).deleteRecursively()
+            File(context.filesDir, SafeBitmapDecoder.THUMBS_DIR).deleteRecursively()
+            File(context.filesDir, "demo_src").deleteRecursively()
+            AppResult.Success(Unit)
+        }.getOrElse { error ->
+            logger.e(TAG, "wipeAllIndexData failed", error)
+            AppResult.Failure(AppError.StorageIo("Failed wiping Recall data"))
+        }
+    }
+
+    private fun ScreenshotEntity.toSummary(): ScreenshotSummary = ScreenshotSummary(
+        id = id,
+        thumbnailPath = thumbnailPath,
+        sourceUri = sourceUri,
+        mediaStatus = MediaStatus.valueOf(mediaStatus),
+        indexingStatus = IndexingStatus.valueOf(indexingStatus),
+        capturedAtMs = capturedAtMs,
+        contentDateMs = contentDateMs,
+        isFavorite = isFavorite,
+        isSensitive = isSensitive,
+        isDemo = isDemo,
+        categories = emptyList(),
+    )
+
+    private fun OcrDocumentEntity.toModel(blocks: List<OcrBlockEntity>): OcrDocument {
+        val scripts = detectedScripts
+            .split(",")
+            .mapNotNull { token -> runCatching { OcrScript.valueOf(token.trim()) }.getOrNull() }
+            .toSet()
+        return OcrDocument(
+            screenshotId = screenshotId,
+            rawText = rawText,
+            normalizedText = normalizedText,
+            detectedScripts = scripts,
+            blocks = blocks.map { block ->
+                OcrBlock(
+                    id = block.id,
+                    screenshotId = block.screenshotId,
+                    blockIndex = block.blockIndex,
+                    text = block.text,
+                    bounds = NormalizedRect(
+                        left = block.leftNorm,
+                        top = block.topNorm,
+                        right = block.rightNorm,
+                        bottom = block.bottomNorm,
+                    ),
+                    script = runCatching { OcrScript.valueOf(block.script) }.getOrDefault(OcrScript.LATIN),
+                )
+            },
+            engineVersion = ocrEngineVersion,
+            processedAtMs = processedAtMs,
+        )
+    }
+
+    private companion object {
+        const val TAG = "ScreenshotRepo"
+    }
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class MediaModule {
+    @Binds
+    @Singleton
+    abstract fun bindIngestionCoordinator(impl: MediaIngestionCoordinatorImpl): MediaIngestionCoordinator
+
+    @Binds
+    @Singleton
+    abstract fun bindScreenshotRepository(impl: ScreenshotRepositoryImpl): ScreenshotRepository
+}

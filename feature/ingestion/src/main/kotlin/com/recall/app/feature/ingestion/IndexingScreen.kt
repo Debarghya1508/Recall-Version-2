@@ -1,5 +1,8 @@
 package com.recall.app.feature.ingestion
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,56 +23,27 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
-import com.recall.app.core.database.dao.ScreenshotDao
-import com.recall.app.core.model.IndexingJobStatus
 import com.recall.app.core.model.IndexingStatus
 import com.recall.app.core.ui.components.RecallEmptyState
 import com.recall.app.core.ui.components.RecallTopBar
 import com.recall.app.core.ui.theme.RecallSpacing
 import com.recall.app.core.ui.theme.RecallThemeTokens
-import dagger.hilt.android.lifecycle.HiltViewModel
-import javax.inject.Inject
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
-
-@Immutable
-data class IndexingUiState(val jobs: List<IndexingJobStatus> = emptyList())
-
-@HiltViewModel
-class IndexingViewModel @Inject constructor(screenshotDao: ScreenshotDao) : ViewModel() {
-    val uiState: StateFlow<IndexingUiState> = screenshotDao.observeIncompleteJobs()
-        .map { rows ->
-            IndexingUiState(
-                jobs = rows.map { row ->
-                    IndexingJobStatus(
-                        screenshotId = row.id,
-                        status = IndexingStatus.valueOf(row.indexingStatus),
-                        failureReason = row.failureReason,
-                    )
-                },
-            )
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = IndexingUiState(),
-        )
-}
 
 @Composable
 fun IndexingScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel: IndexingViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(),
+    ) { uris ->
+        viewModel.importPickedUris(uris)
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -95,21 +69,44 @@ fun IndexingScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                     verticalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
                 ) {
                     Text(
-                        text = "Permissionless Ingestion",
+                        text = "Permissionless Ingestion & Offline OCR",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Photo Picker multi-import, Share Intent staging, and synthetic demo dataset " +
-                            "seeding are wired into the offline WorkManager pipeline in Phase 3.",
+                        text = "Import screenshots via Android Photo Picker or try the 6-image synthetic " +
+                            "demo set. Latin and Devanagari text recognition run offline on-device.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    state.statusMessage?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(RecallSpacing.sm)) {
-                        Button(onClick = {}, enabled = false) {
-                            Text("Pick Screenshots (Phase 3)")
+                        Button(
+                            onClick = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            enabled = !state.isImporting,
+                        ) {
+                            Text("Pick Screenshots")
                         }
-                        OutlinedButton(onClick = {}, enabled = false) {
-                            Text("Demo Set (Phase 3)")
+                        OutlinedButton(
+                            onClick = viewModel::loadDemoDataset,
+                            enabled = !state.isImporting,
+                        ) {
+                            Text("Load Demo Set")
+                        }
+                    }
+                    if (state.jobs.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(RecallSpacing.sm)) {
+                            TextButton(onClick = viewModel::retryFailed) { Text("Retry Failed") }
+                            TextButton(onClick = viewModel::cancelAll) { Text("Cancel Active") }
                         }
                     }
                 }
@@ -119,8 +116,7 @@ fun IndexingScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                 RecallEmptyState(
                     icon = Icons.Default.PhotoLibrary,
                     title = "No active indexing jobs",
-                    description = "Queued, in-progress, and failed screenshot jobs appear here with " +
-                        "retry and cancellation controls.",
+                    description = "All imported screenshots have finished offline OCR, or queue new ones above.",
                 )
             } else {
                 LazyColumn(
@@ -131,24 +127,17 @@ fun IndexingScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                         Surface(
                             shape = MaterialTheme.shapes.medium,
                             color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(
-                                1.dp,
-                                RecallThemeTokens.extendedColors.hairlineBorder,
-                            ),
+                            border = BorderStroke(1.dp, RecallThemeTokens.extendedColors.hairlineBorder),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(modifier = Modifier.padding(RecallSpacing.md)) {
-                                Text(
-                                    text = job.screenshotId,
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                                Text(
-                                    text = job.status.name,
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
+                                Text(text = job.screenshotId, style = MaterialTheme.typography.labelLarge)
+                                Text(text = job.status.name, style = MaterialTheme.typography.labelMedium)
                                 if (job.status == IndexingStatus.PROCESSING) {
                                     LinearProgressIndicator(
-                                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 6.dp),
                                     )
                                 }
                                 job.failureReason?.let { reason ->
@@ -157,10 +146,7 @@ fun IndexingScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                                             Icons.Default.CloudOff,
                                             contentDescription = null,
                                         )
-                                        Text(
-                                            text = reason,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                        )
+                                        Text(text = reason, style = MaterialTheme.typography.bodyMedium)
                                     }
                                 }
                             }

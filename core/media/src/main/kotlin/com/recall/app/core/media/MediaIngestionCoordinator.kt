@@ -7,8 +7,10 @@ import com.recall.app.core.model.ScreenshotSourceType
 data class ImportedSource(val uriString: String, val sourceType: ScreenshotSourceType)
 
 /**
- * Media staging contract implemented fully in Phase 3 (Photo Picker, Share Intent, Demo Seeder).
+ * Media staging contract for Photo Picker, Share Intent, and Demo Dataset ingestion.
  */
 interface MediaIngestionCoordinator {
     suspend fun enqueueImport(sources: List<ImportedSource>): AppResult<ImportBatchSummary>
+    suspend fun enqueueDemoDataset(): AppResult<ImportBatchSummary>
+    suspend fun recoverInterruptedJobs(): AppResult<Int>
 }

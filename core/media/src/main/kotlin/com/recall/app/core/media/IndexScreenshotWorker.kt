@@ -1,0 +1,157 @@
+package com.recall.app.core.media
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.hilt.work.HiltWorker
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
+import com.recall.app.core.ai.OcrEngine
+import com.recall.app.core.common.IoDispatcher
+import com.recall.app.core.common.RecallLogger
+import com.recall.app.core.database.dao.ScreenshotDao
+import com.recall.app.core.database.entity.OcrBlockEntity
+import com.recall.app.core.database.entity.OcrDocumentEntity
+import com.recall.app.core.database.entity.ScreenshotEntity
+import com.recall.app.core.database.entity.ScreenshotFtsEntity
+import com.recall.app.core.model.AppError
+import com.recall.app.core.model.AppResult
+import com.recall.app.core.model.IndexingStatus
+import com.recall.app.core.model.MediaStatus
+import com.recall.app.core.model.OcrDocument
+import dagger.assisted.Assisted
+import dagger.assisted.AssistedInject
+import java.io.IOException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
+
+@HiltWorker
+class IndexScreenshotWorker @AssistedInject constructor(
+    @Assisted appContext: Context,
+    @Assisted params: WorkerParameters,
+    private val screenshotDao: ScreenshotDao,
+    private val bitmapDecoder: SafeBitmapDecoder,
+    private val ocrEngine: OcrEngine,
+    private val logger: RecallLogger,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result = withContext(ioDispatcher) {
+        val screenshotId = inputData.getString(KEY_SCREENSHOT_ID)
+            ?: return@withContext Result.failure()
+
+        val row = screenshotDao.findById(screenshotId)
+            ?: return@withContext Result.success()
+
+        screenshotDao.updateIndexingStatus(screenshotId, IndexingStatus.PROCESSING.name, null)
+
+        val bitmap = decodeSafely(row) ?: return@withContext Result.failure()
+        val ocrResult = try {
+            ocrEngine.recognize(bitmap, screenshotId)
+        } finally {
+            bitmap.recycle()
+        }
+
+        when (ocrResult) {
+            is AppResult.Failure -> {
+                val failStatus = if (ocrResult.error is AppError.ModelError) {
+                    IndexingStatus.FAILED_MODEL
+                } else {
+                    IndexingStatus.FAILED_CORRUPT
+                }
+                screenshotDao.updateIndexingStatus(
+                    id = screenshotId,
+                    status = failStatus.name,
+                    reason = ocrResult.error.message.take(120),
+                )
+                Result.failure()
+            }
+            is AppResult.Success -> {
+                persistOcrSuccess(row, ocrResult.value)
+                Result.success()
+            }
+        }
+    }
+
+    private suspend fun decodeSafely(row: ScreenshotEntity): Bitmap? {
+        val bitmap = try {
+            bitmapDecoder.decodeBoundedBitmap(row.privateMediaPath, row.sourceUri)
+        } catch (sec: SecurityException) {
+            logger.w(TAG, "URI permission revoked for screenshot=${row.id}", sec)
+            screenshotDao.updateMediaAndIndexingStatus(
+                id = row.id,
+                mediaStatus = MediaStatus.MEDIA_UNAVAILABLE.name,
+                indexingStatus = IndexingStatus.FAILED_CORRUPT.name,
+                reason = "MEDIA_UNAVAILABLE",
+            )
+            return null
+        } catch (io: IOException) {
+            logger.e(TAG, "IO failure decoding screenshot=${row.id}", io)
+            null
+        } catch (arg: IllegalArgumentException) {
+            logger.e(TAG, "Invalid image args for screenshot=${row.id}", arg)
+            null
+        }
+
+        if (bitmap == null) {
+            screenshotDao.updateMediaAndIndexingStatus(
+                id = row.id,
+                mediaStatus = MediaStatus.CORRUPT.name,
+                indexingStatus = IndexingStatus.FAILED_CORRUPT.name,
+                reason = "DECODE_FAILED",
+            )
+        }
+        return bitmap
+    }
+
+    private suspend fun persistOcrSuccess(row: ScreenshotEntity, doc: OcrDocument) {
+        val docEntity = OcrDocumentEntity(
+            screenshotId = row.id,
+            rawText = doc.rawText,
+            normalizedText = doc.normalizedText,
+            detectedScripts = doc.detectedScripts.joinToString(",") { it.name },
+            wordCount = doc.normalizedText.split(Regex("""\s+""")).count { it.isNotBlank() },
+            ocrEngineVersion = doc.engineVersion,
+            processedAtMs = doc.processedAtMs,
+        )
+        val blockEntities = doc.blocks.map { block ->
+            OcrBlockEntity(
+                id = block.id,
+                screenshotId = row.id,
+                blockIndex = block.blockIndex,
+                text = block.text,
+                leftNorm = block.bounds.left,
+                topNorm = block.bounds.top,
+                rightNorm = block.bounds.right,
+                bottomNorm = block.bounds.bottom,
+                script = block.script.name,
+                linesJson = null,
+            )
+        }
+        val ftsEntity = ScreenshotFtsEntity(
+            screenshotId = row.id,
+            normalizedText = doc.normalizedText,
+            entityTokens = "",
+            collectionLabels = "",
+        )
+
+        screenshotDao.commitIndexedArtifacts(
+            screenshot = row.copy(
+                indexingStatus = IndexingStatus.INDEXED.name,
+                failureReason = null,
+                ocrVersion = doc.engineVersion,
+            ),
+            ocrDocument = docEntity,
+            ocrBlocks = blockEntities,
+            fts = ftsEntity,
+            embeddings = emptyList(),
+            entities = emptyList(),
+            categories = emptyList(),
+        )
+    }
+
+    companion object {
+        const val KEY_SCREENSHOT_ID = "screenshot_id"
+        const val WORK_TAG_INDEXING = "recall_indexing"
+        private const val TAG = "IndexScreenshotWorker"
+    }
+}

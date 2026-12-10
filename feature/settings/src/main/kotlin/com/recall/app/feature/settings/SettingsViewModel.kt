@@ -2,11 +2,11 @@ package com.recall.app.feature.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.recall.app.core.database.dao.ScreenshotDao
 import com.recall.app.core.database.dao.SearchDao
 import com.recall.app.core.datastore.ThemeMode
 import com.recall.app.core.datastore.UserPreferences
 import com.recall.app.core.datastore.UserPreferencesRepository
+import com.recall.app.core.model.ScreenshotRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val preferencesRepository: UserPreferencesRepository,
-    private val screenshotDao: ScreenshotDao,
+    private val screenshotRepository: ScreenshotRepository,
     private val searchDao: SearchDao,
 ) : ViewModel() {
 
@@ -45,7 +45,7 @@ class SettingsViewModel @Inject constructor(
 
     fun wipeAllIndexData() {
         viewModelScope.launch {
-            screenshotDao.deleteAllScreenshots()
+            screenshotRepository.wipeAllIndexData()
             searchDao.clearSearchHistory()
         }
     }
