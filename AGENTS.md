@@ -53,10 +53,10 @@ Avoid inventing requirements or duplicating canonical definitions. Always defer 
 
 ## 3. Technology Stack Summary (Locked by ADRs)
 
-- **Language & Build:** Kotlin `2.2.x`, Gradle Kotlin DSL, Version Catalog (`gradle/libs.versions.toml`), AGP `8.7+` (or latest compatible with SDK 36).
+- **Language & Build:** Kotlin `2.2.20`, Gradle Kotlin DSL (`8.14.3`), Version Catalog (`gradle/libs.versions.toml`), AGP `8.13.2`.
 - **Android Targets:** `compileSdk = 36`, `targetSdk = 36` (Android 16), `minSdk = 26` (Android 8.0), 16 KB ELF page-size compliant native libraries.
-- **UI:** Jetpack Compose (BOM `2026.11.01`), Material 3, Edge-to-Edge, Coil 3 (`3.6.3`, without network fetcher).
-- **DI & Async:** Hilt (`2.5x`), Kotlin Coroutines & Flow, WorkManager (`2.12.0`).
+- **UI:** Jetpack Compose (BOM `2026.06.01` — latest BOM targeting `compileSdk 36`), Material 3, Edge-to-Edge, Coil 3 (`3.3.0`, without network fetcher).
+- **DI & Async:** Hilt (`2.58`), Kotlin Coroutines & Flow (`1.10.2`), WorkManager (`2.12.0`).
 - **Persistence & Search:** Room (`2.6.x`+) + SQLite `@Fts4` (via framework SQLite on API 26+) + Room-stored L2-normalized `Int8` / `Float32` embedding blobs with in-memory cosine scan (no ObjectBox in v1.0; see `ADR-003`).
 - **On-Device AI:**
   - OCR: Bundled Google ML Kit Text Recognition v2 (`text-recognition:16.0.1` + `text-recognition-devanagari:16.0.1`).

@@ -115,3 +115,11 @@ This document records resolved architectural decisions, trade-offs, and resoluti
 - **Context:** Section 11 requests connecting GitHub and creating a repository named `Recall Version 2`. Initial Phase 0 inspection found no `git`, `gh`, JDK, Gradle, or Android SDK installed locally. Following user authorization, the local development toolchain was installed and GitHub CLI was authenticated.
 - **Decision:** Initialize Git locally on `main`, install user-scoped MinGit `2.56.1`, `gh 2.106.1`, Eclipse Temurin JDK `21.0.13.1`, Gradle `9.9.4`, and Android SDK (`platform-tools 37.0.4`, `platforms;android-36`, `build-tools;36.0.0`), and connect remote repository `Debarghya1508/Recall-Version-2` (private by default for commercial product safety).
 - **Note on `android.exe` CLI:** Android's 2026 `android.exe` wrapper failed initializing its embedded Java 25 `jimage.dll` in this shell, so SDK packages were verified and installed directly from Google's official `dl.google.com/android/repository/repository2-3.xml` archives with `android-sdk-license` hashes computed directly from the repository XML. JDK `21.0.13.1` HTTPS connectivity was independently verified (`HTTP 200`).
+
+---
+
+## ADR-013: Version Catalog Pinning for `compileSdk = 36` & Kotlin `2.2.20`
+- **Status:** Accepted
+- **Context:** During Phase 1 Gradle verification, late-2026 AndroidX releases (`core-ktx:1.19.1`, `compose-bom:2026.11.01`, `lifecycle:2.11.1`, `navigation:2.10.2`, `androidx-hilt:1.4.0`), `hilt:2.60.1`, `kotlinx-serialization-json:1.13.0`, and `coil3:3.5.0`/`3.6.3` required `compileSdk >= 37`, `AGP >= 9.1.0`, or `kotlin-stdlib:2.4.0`.
+- **Decision:** Keep the locked `compileSdk = 36`, `targetSdk = 36`, `AGP = 8.13.2`, `Gradle = 8.14.3`, and `Kotlin = 2.2.20` baseline (`ADR-001`) by pinning verified `compileSdk 36` / Kotlin `2.2` compatible artifacts in `gradle/libs.versions.toml`: `hilt = 2.58`, `androidxHilt = 1.3.0`, `composeBom = 2026.06.01`, `coreKtx = 1.18.0`, `activityCompose = 1.12.4`, `lifecycle = 2.10.0`, `navigationCompose = 2.9.8`, `coil3 = 3.3.0`, `coroutines = 1.10.2`, `serialization = 1.9.0`.
+- **Consequences:** All 22 modules compile, pass `checkDebugAarMetadata`, pass `lintDebug`/`ktlintCheck`/`detekt`, and pass unit tests cleanly on JDK 21 with zero warnings or metadata mismatches. Upgrade to AGP 9.x / API 37 only via an explicit future ADR.

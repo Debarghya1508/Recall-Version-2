@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Recall.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#0E1015</item>
+        <item name="postSplashScreenTheme">@style/Theme.Recall.Main</item>
+    </style>
+
+    <style name="Theme.Recall.Main" parent="android:Theme.Material.NoActionBar" />
+</resources>
