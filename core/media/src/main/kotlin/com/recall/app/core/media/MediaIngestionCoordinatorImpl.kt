@@ -13,6 +13,7 @@ import com.recall.app.core.common.RecallLogger
 import com.recall.app.core.common.TimeProvider
 import com.recall.app.core.database.dao.CollectionDao
 import com.recall.app.core.database.dao.ScreenshotDao
+import com.recall.app.core.database.dao.SearchDao
 import com.recall.app.core.database.entity.ScreenshotEntity
 import com.recall.app.core.model.AppError
 import com.recall.app.core.model.AppResult
@@ -35,6 +36,7 @@ class MediaIngestionCoordinatorImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val screenshotDao: ScreenshotDao,
     private val collectionDao: CollectionDao,
+    private val searchDao: SearchDao,
     private val bitmapDecoder: SafeBitmapDecoder,
     private val demoSeeder: DemoDatasetSeeder,
     private val embeddingBuilder: ScreenshotEmbeddingBuilder,
@@ -115,6 +117,17 @@ class MediaIngestionCoordinatorImpl @Inject constructor(
         }.getOrElse { error ->
             logger.e(TAG, "Failed enqueueing classification backfill jobs", error)
             AppResult.Failure(AppError.StorageIo("Failed enqueueing classification backfill"))
+        }
+    }
+
+    override suspend fun enqueueEntityBackfill(): AppResult<Int> = withContext(ioDispatcher) {
+        runCatching {
+            val ids = searchDao.findIndexedIdsWithoutEntities()
+            ids.forEach(::enqueueEntityBackfillWorker)
+            AppResult.Success(ids.size)
+        }.getOrElse { error ->
+            logger.e(TAG, "Failed enqueueing entity backfill jobs", error)
+            AppResult.Failure(AppError.StorageIo("Failed enqueueing entity backfill"))
         }
     }
 
@@ -260,6 +273,18 @@ class MediaIngestionCoordinatorImpl @Inject constructor(
             .build()
         workManager.enqueueUniqueWork(
             "classify_$screenshotId",
+            ExistingWorkPolicy.KEEP,
+            request,
+        )
+    }
+
+    private fun enqueueEntityBackfillWorker(screenshotId: String) {
+        val request = OneTimeWorkRequestBuilder<EntityBackfillWorker>()
+            .setInputData(workDataOf(EntityBackfillWorker.KEY_SCREENSHOT_ID to screenshotId))
+            .addTag(EntityBackfillWorker.WORK_TAG_ENTITY_BACKFILL)
+            .build()
+        workManager.enqueueUniqueWork(
+            "entities_$screenshotId",
             ExistingWorkPolicy.KEEP,
             request,
         )

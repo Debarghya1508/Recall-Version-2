@@ -32,6 +32,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
     private val bitmapDecoder: SafeBitmapDecoder,
     private val ocrEngine: OcrEngine,
     private val embeddingBuilder: ScreenshotEmbeddingBuilder,
+    private val entityHelper: ScreenshotEntityHelper,
     private val categoryHelper: ScreenshotCategoryHelper,
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
@@ -137,7 +138,12 @@ class IndexScreenshotWorker @AssistedInject constructor(
         )
 
         val embeddingResult = embeddingBuilder.buildEmbeddings(row.id, doc)
-        val classification = categoryHelper.classifyRespectingLocks(row.id, doc)
+        val entityArtifacts = entityHelper.extractAndPrepare(doc)
+        val classification = categoryHelper.classifyRespectingLocks(
+            screenshotId = row.id,
+            document = doc,
+            entities = entityArtifacts.domainEntities,
+        )
 
         screenshotDao.commitIndexedArtifacts(
             screenshot = row.copy(
@@ -145,13 +151,17 @@ class IndexScreenshotWorker @AssistedInject constructor(
                 failureReason = null,
                 ocrVersion = doc.engineVersion,
                 embeddingModelVersion = embeddingResult.appliedModelVersion,
+                contentDateMs = entityArtifacts.contentDateMs ?: row.contentDateMs,
                 isSensitive = classification.isSensitive,
             ),
             ocrDocument = docEntity,
             ocrBlocks = blockEntities,
-            fts = ftsEntity.copy(collectionLabels = classification.ftsCollectionLabels),
+            fts = ftsEntity.copy(
+                entityTokens = entityArtifacts.ftsEntityTokens,
+                collectionLabels = classification.ftsCollectionLabels,
+            ),
             embeddings = embeddingResult.entities,
-            entities = emptyList(),
+            entities = entityArtifacts.rows,
             categories = classification.crossRefsToInsert,
         )
     }

@@ -155,3 +155,13 @@ This document records resolved architectural decisions, trade-offs, and resoluti
   1. **Precision-Gated `SENSITIVE_INFO` Rules:** Trigger `SENSITIVE_INFO` (`threshold = 0.70f`) only on explicit credential/secret patterns (OTP codes + secret phrasing, Wi-Fi/account passwords/PINs/CVVs, seed/private keys, or unmasked PAN/Aadhaar/passport formats with explicit labels) rather than broad payment terms or masked account suffixes (`XXXX1234`).
   2. **Re-Indexing Lock Guard (`ScreenshotCategoryHelper`):** Before applying classifier predictions in `IndexScreenshotWorker` or `ClassifyBackfillWorker`, inspect `CollectionDao.findLockedCategoryIds(screenshotId)`. If user-locked overrides exist, preserve locked assignments verbatim and synchronize `screenshots.is_sensitive` + `screenshot_fts.collection_labels` from the locked set.
   3. **DAO Boundary Hygiene:** Keep collection, favorite, and cross-ref mutations on `CollectionDao` (20 methods) to keep `ScreenshotDao` (34 methods) strictly within Detekt's 35-method interface threshold without splitting DAOs prematurely.
+
+---
+
+## ADR-017: Lens `ContentScale.Fit` Coordinate Alignment & User-Confirmed Entity Actions
+- **Status:** Accepted
+- **Context:** Phase 7 requires exact bounding-box overlay rendering over arbitrarily aspect-ratioed screenshots inside zoomable/pannable containers, disambiguation between 10-digit IRCTC PNRs and Indian phone numbers, and strict consent rules before invoking external intents.
+- **Decision:**
+  1. **Fitted Image Rect Mapping (`LensCoordinateMapper`):** Compute the exact letterboxed image viewport rect inside `RecallLensOverlay` from `(containerWidth, containerHeight, imageWidth, imageHeight)` and place the tap gesture detector inside the zoomed/panned `graphicsLayer` child `Box` so overlay drawing and block hit-testing share one distortion-free transform.
+  2. **Contextual Confidence & Disambiguation (`RegexContextualEntityExtractor`):** Known UPI PSP suffixes (`okicici`, `okaxis`, `ybl`, `paytm`, etc.) yield `HIGH` confidence while unknown handles receive `LOW` (`Suggested — check value`). 10-digit IRCTC PNRs are anchored to `PNR` cues and excluded from phone extraction unless explicit `Call`/`Mob`/`+91` context is present.
+  3. **Consent-Gated Actions & Sensitive Clipboard Tagging:** External `DIAL`/`SENDTO`/`VIEW`/`SEND` intents require explicit confirmation in `ScreenshotDetailLensScreen`; clipboard copies from `isSensitive = true` screenshots set Android 13+ `android.content.extra.IS_SENSITIVE`.

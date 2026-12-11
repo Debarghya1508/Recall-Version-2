@@ -1,6 +1,6 @@
 # Project Progress Log — Recall
 
-> **Current Phase:** Phase 6 Complete — Ready for Phase 7  
+> **Current Phase:** Phase 7 Complete — Ready for Phase 8  
 > **Last Updated:** 2026-12-11  
 > **Workspace:** `c:\Users\rikde\Desktop\recall v2`  
 > **GitHub Remote:** `https://github.com/Debarghya1508/Recall-Version-2`
@@ -18,16 +18,21 @@
 | **Phase 4** | Semantic Embeddings & Vector Indexing | **Completed** | Bundled `all-MiniLM-L6-v2-int8.tflite` + `vocab.txt`, LiteRT `1.4.2`, WordPiece + `TextChunker`, Int8 Room blobs + `InMemoryVectorIndex`, `ReindexEmbeddingsWorker` |
 | **Phase 5** | Hybrid Retrieval & Intelligent Search | **Completed** | `QueryParser`, field-weighted BM25 `LexicalScorer`, `ConstraintMatcher`, `HybridRanker` RRF + guardrails, `SearchRepositoryImpl`, `SearchResultsViewModel` + UI |
 | **Phase 6** | Smart Collections & Categorization | **Completed** | `RuleHybridCategoryClassifier` (12 categories, Macro-F1 tested), `CollectionRepositoryImpl`, `ScreenshotCategoryHelper`, `ClassifyBackfillWorker`, Favorites, Custom Collections, locked overrides & sensitive preview masking |
-| **Phase 7** | Recall Lens, Entity Extraction & Smart Actions | **Ready to Start** | 11 entity types with bounding-box provenance & Screen 8 interactive Lens overlay |
-| **Phase 8–14** | Reminders, QA, Visual/Clean, Security, Eval & Release | **Pending** | Follow [ROADMAP.md](ROADMAP.md) sequentially |
+| **Phase 7** | Recall Lens, Entity Extraction & Smart Actions | **Completed** | `RegexContextualEntityExtractor` (11 entity types, confidence tiers & provenance), `EntityBackfillWorker`, exact `ContentScale.Fit` `RecallLensOverlay` zoom/tap geometry, user-confirmed smart actions |
+| **Phase 8** | Intelligent Reminders (Recall Remind) | **Ready to Start** | Deadline suggestions, user-confirmed notifications & boot/timezone receivers without `USE_EXACT_ALARM` |
+| **Phase 9–14** | Ask Recall, Memories, Visual/Clean, Security, Eval & Release | **Pending** | Follow [ROADMAP.md](ROADMAP.md) sequentially |
 
 ---
 
-## 2. Phase 6 Verification Results (Observed)
+## 2. Phase 7 Verification Results (Observed)
 
-- **Build & Checks:** `gradlew.bat ktlintFormat :core:model:test testDebugUnitTest assembleDebug compileDebugAndroidTestKotlin lintDebug ktlintCheck detekt --no-daemon` -> **`BUILD SUCCESSFUL`** (exit `0`, `1568` tasks).
-- **Unit & UI Tests:** **`52` tests executed, `0` failures, `0` errors, `0` skipped:**
-  - `RuleHybridCategoryClassifierTest`: 5/5 passed (covers 24-sample 12-category validation split Macro-F1 >= `0.85` & receipt false-positive guardrails)
+- **Build & Checks:** `gradlew.bat ktlintFormat :core:model:test testDebugUnitTest assembleDebug compileDebugAndroidTestKotlin lintDebug ktlintCheck detekt --no-daemon` -> **`BUILD SUCCESSFUL`** (exit `0`, `1576` tasks).
+- **Unit & UI Tests:** **`58` tests executed, `0` failures, `0` errors, `0` skipped:**
+  - `RegexContextualEntityExtractorTest`: 2/2 passed (all 11 `EntityType` formats, Indian numbers/dates/PNR, unknown UPI `LOW` confidence & email disambiguation)
+  - `LensCoordinateMapperTest`: 2/2 passed
+  - `RecallLensOverlayUiTest`: 1/1 passed (Robolectric Compose tap selection inside overlay)
+  - `LensViewModelTest`: 1/1 passed
+  - `RuleHybridCategoryClassifierTest`: 5/5 passed
   - `CollectionRepositoryImplTest`: 2/2 passed
   - `CollectionDetailViewModelTest`: 1/1 passed
   - `CollectionsViewModelTest`: 1/1 passed

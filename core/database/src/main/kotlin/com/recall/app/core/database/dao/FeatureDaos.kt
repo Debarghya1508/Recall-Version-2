@@ -311,6 +311,43 @@ interface SearchDao {
         """,
     )
     suspend fun loadCategoryRefsForScreenshots(ids: List<String>): List<ScreenshotCategoryRefRow>
+
+    @Query(
+        """
+        SELECT s.id FROM screenshots s
+        LEFT JOIN extracted_entities ee ON s.id = ee.screenshot_id
+        INNER JOIN ocr_documents od ON od.screenshot_id = s.id
+        WHERE s.indexing_status = 'INDEXED'
+          AND ee.screenshot_id IS NULL
+          AND od.word_count >= 2
+        """,
+    )
+    suspend fun findIndexedIdsWithoutEntities(): List<String>
+
+    @Query("DELETE FROM extracted_entities WHERE screenshot_id = :screenshotId")
+    suspend fun deleteEntitiesForScreenshot(screenshotId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertEntities(entities: List<ExtractedEntityRow>)
+
+    @Query("UPDATE screenshots SET content_date_ms = :contentDateMs WHERE id = :screenshotId")
+    suspend fun updateContentDate(screenshotId: String, contentDateMs: Long?)
+
+    @Query("UPDATE screenshot_fts SET entity_tokens = :entityTokens WHERE screenshot_id = :screenshotId")
+    suspend fun updateFtsEntityTokens(screenshotId: String, entityTokens: String)
+
+    @Transaction
+    suspend fun replaceEntitiesForScreenshot(
+        screenshotId: String,
+        entities: List<ExtractedEntityRow>,
+        contentDateMs: Long?,
+        entityTokens: String,
+    ) {
+        deleteEntitiesForScreenshot(screenshotId)
+        if (entities.isNotEmpty()) insertEntities(entities)
+        if (contentDateMs != null) updateContentDate(screenshotId, contentDateMs)
+        updateFtsEntityTokens(screenshotId, entityTokens)
+    }
 }
 
 @Dao

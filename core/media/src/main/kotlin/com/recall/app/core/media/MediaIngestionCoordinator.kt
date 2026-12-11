@@ -15,4 +15,5 @@ interface MediaIngestionCoordinator {
     suspend fun recoverInterruptedJobs(): AppResult<Int>
     suspend fun enqueueStaleEmbeddingReindex(): AppResult<Int>
     suspend fun enqueueUnclassifiedBackfill(): AppResult<Int>
+    suspend fun enqueueEntityBackfill(): AppResult<Int>
 }

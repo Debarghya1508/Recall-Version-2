@@ -136,5 +136,16 @@ class SearchResultsViewModelTest {
         override suspend fun loadTopBlocksForScreenshots(ids: List<String>) = emptyList<SearchBlockRow>()
         override suspend fun loadEntitiesForScreenshots(ids: List<String>) = emptyList<ExtractedEntityRow>()
         override suspend fun loadCategoryRefsForScreenshots(ids: List<String>) = emptyList<ScreenshotCategoryRefRow>()
+        override suspend fun findIndexedIdsWithoutEntities() = emptyList<String>()
+        override suspend fun deleteEntitiesForScreenshot(screenshotId: String) = Unit
+        override suspend fun insertEntities(entities: List<ExtractedEntityRow>) = Unit
+        override suspend fun updateContentDate(screenshotId: String, contentDateMs: Long?) = Unit
+        override suspend fun updateFtsEntityTokens(screenshotId: String, entityTokens: String) = Unit
+        override suspend fun replaceEntitiesForScreenshot(
+            screenshotId: String,
+            entities: List<ExtractedEntityRow>,
+            contentDateMs: Long?,
+            entityTokens: String,
+        ) = Unit
     }
 }

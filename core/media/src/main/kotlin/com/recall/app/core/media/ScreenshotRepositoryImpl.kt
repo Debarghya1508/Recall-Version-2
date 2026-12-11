@@ -55,8 +55,9 @@ class ScreenshotRepositoryImpl @Inject constructor(
         screenshotDao.observeById(id),
         screenshotDao.observeOcrDocument(id),
         screenshotDao.observeOcrBlocks(id),
+        screenshotDao.observeEntities(id),
         collectionDao.observeCategoryIdsForScreenshot(id),
-    ) { entity, ocrDoc, blocks, catIds ->
+    ) { entity, ocrDoc, blocks, entityRows, catIds ->
         entity?.let { row ->
             val mappedCats = catIds.mapNotNull { catId -> categoryById[catId] }
             ScreenshotDetail(
@@ -66,7 +67,7 @@ class ScreenshotRepositoryImpl @Inject constructor(
                 height = row.height,
                 fileSizeBytes = row.fileSizeBytes,
                 ocrDocument = ocrDoc?.toModel(blocks),
-                entities = emptyList(),
+                entities = entityRows.map { it.toDomainModel() },
             )
         }
     }

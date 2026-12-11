@@ -45,6 +45,7 @@ class RecallApplication :
             ingestionCoordinator.recoverInterruptedJobs()
             ingestionCoordinator.enqueueStaleEmbeddingReindex()
             ingestionCoordinator.enqueueUnclassifiedBackfill()
+            ingestionCoordinator.enqueueEntityBackfill()
             searchRepository.warmupVectorIndex()
         }
     }
