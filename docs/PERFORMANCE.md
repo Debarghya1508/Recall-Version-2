@@ -69,3 +69,15 @@
 - **Entity Type Extraction Recall (`PNR`, `AMOUNT`, `UPI_ID`, `PHONE`, `EMAIL`, `URL`, `DEADLINE`):** `1.000` (`7/7`)
 - **Hybrid Search (`eval_queries`):** `Recall@1 = 1.000`, `MRR@10 = 1.000`, `nDCG@10 = 1.000`
 - **Template-Receipt Duplicate Guardrail FPR (`DuplicateFinderTest`):** `0.000` on identical layout hashes with differing `TXN_ID`/`AMOUNT`
+
+---
+
+## 6. Verified Physical ARM64 & API 36 (16 KB) Hardware Measurements
+
+| Environment | Suite / Measurement | Observed Result |
+| :--- | :--- | :--- |
+| **OPPO CPH2737 (`arm64-v8a`, Android 16)** | `LiteRtTextEmbedderTest` (`connectedDebugAndroidTest`) | **`1/1` passed (`0.435s`)** — bundled `all-MiniLM-L6-v2-int8.tflite` |
+| **OPPO CPH2737 (`arm64-v8a`, Android 16)** | `ScreenshotDaoTest` (`connectedDebugAndroidTest`) | **`2/2` passed (`0.183s`, `0.074s`)** |
+| **OPPO CPH2737 (`arm64-v8a`, Android 16)** | `HybridSearchBenchmarkTest` (1,000 synthetic items) | **`1/1` passed (`7.489s`)** |
+| **OPPO CPH2737 (`arm64-v8a`, Android 16)** | R8 Release APK Cold Start (`am start -W`) & Memory | **`1,069 ms` TotalTime**; **`84,710 KB` (`~82.7 MB`) `TOTAL PSS`** (`Java Heap 4,488 KB`, `Native Heap 4,976 KB`) |
+| **Emulator `recall_api36_ps16k` (16 KB `16384` Kernel)** | `LiteRtTextEmbedderTest` / `ScreenshotDaoTest` / `HybridSearchBenchmarkTest` | **`4/4` passed** (`2.586s` / `0.918s`+`0.117s` / `12.011s`) |

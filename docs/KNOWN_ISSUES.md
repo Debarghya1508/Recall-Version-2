@@ -1,6 +1,6 @@
 # Known Issues, Technical Debt & Unresolved Questions — Recall
 
-> **Last Updated:** 2026-12-11 (Post-Phase 14 & API 36 16 KB Emulator Verification)  
+> **Last Updated:** 2026-12-11 (Post-Physical ARM64 Hardware Verification on OPPO CPH2737)  
 > **Related Docs:** [DECISIONS.md](DECISIONS.md) | [PROGRESS.md](PROGRESS.md)
 
 ---
@@ -9,7 +9,7 @@
 
 | ID | Severity | Description | Resolution Path |
 | :--- | :--- | :--- | :--- |
-| **`ENV-001`** | **Low** | **Emulator Installed (`recall_api36_ps16k`); Physical ARM64 Device Remaining:** Android Emulator (`37.4.3`) + `system-images;android-36;google_apis_ps16k;x86_64` (`getconf PAGESIZE = 16384`) are installed and verified via `connectedDebugAndroidTest` (`4/4` instrumentation tests passing) and R8 release smoke install; physical ARM64 device testing and NDK remain optional. | Connect physical ARM64 hardware for `bundletool` single-ABI check, real ARM64 P50/P95 profiling, live TalkBack gesture walkthrough, and Play Console Pre-Launch Report. |
+| **`ENV-001`** | **Resolved (Dev/Test)** | **Verified on Physical ARM64 (`OPPO CPH2737`, SDK 36) & API 36 16 KB Emulator (`recall_api36_ps16k`):** Executed all `4/4` instrumentation suites on both real ARM64 hardware and 16 KB emulator (`LiteRtTextEmbedderTest`, `ScreenshotDaoTest`, `HybridSearchBenchmarkTest`), plus R8 cold start (`1,069 ms`, `~82.7 MB` PSS), Photo Picker import, Recall Clean near-duplicate guardrails, and `BiometricPrompt` background lock. | Remaining manual operator QA: physical TalkBack swipe check, real Gallery `MediaStore.createDeleteRequest` confirm tap on personal device, `bundletool` single-ABI check, and Play Console Pre-Launch Report. |
 | **`ENV-002`** | **Medium** | **Python Sandbox Access Restricted:** `python.exe` execution is restricted inside the agent sandbox (`ResourceUnavailable` / `UnauthorizedAccessException` on `anaconda3`). | Run Phase 12 `ml-eval/` Python scripts from an external user terminal/IDE environment. |
 | **`ENV-003`** | **Low** | **`android.exe` Embedded JRE Failure:** Android `cmdline-tools` `android.exe` fails loading its bundled Java 25 `jimage.dll` in this Windows shell. | SDK packages are managed directly via Google's `repository2-3.xml` or Android Studio SDK Manager UI; Gradle builds use Temurin JDK 21 directly. |
 | **`ENV-004`** | **Low** | **Windows Application Control Blocks Robolectric Native DLLs:** Windows Smart App Control blocks unsigned temporary DLLs (`conscrypt_openjdk_jni`, `robolectric-nativeruntime` SQLite). | Compose UI JVM tests use `@ConscryptMode(ConscryptMode.Mode.OFF)`; Room SQLite `@Fts4` DAO tests live in `src/androidTest/` for execution on Android/Linux CI emulators alongside pure-JVM schema tests. |
@@ -32,7 +32,7 @@
 
 ## 3. Open Technical Questions to Resolve via Experiments
 
-1. **`Q-001` (Phase 14 Release Bundle & API 36 16 KB Verified / Physical ARM64 Open):** Full R8-minified `app-release.aab` measures **`52.95 MB`** (`55,517,230` bytes) with **`~30.48 MB`** compressed `arm64-v8a` payload, all 8 64-bit `.so` files verified at **`0x4000`**, and **`LiteRtTextEmbedderTest` (`1/1`)** + R8 release APK executed cleanly on API 36 (`16384` byte page-size kernel). Physical ARM64 device P50/P95 latency, `bundletool`, and Play Pre-Launch Report remain open until physical hardware connection.
-2. **`Q-002` (Phase 10 Implemented / Device Tuning Open):** `dHash`/`pHash` thresholds paired with distinct `TRANSACTION_ID`/`AMOUNT`/`DATE` receipt-template guardrails are implemented in `DuplicateFinder` and verified via unit tests; real-gallery perceptual threshold calibration awaits real-device evaluation.
-3. **`Q-003` (Verified on Host JVM & API 36 Emulator / Physical ARM64 Open):** Host JDK 21 10,000-vector scan (`6.66 ms` vector P95 / `9.45 ms` hybrid P95) AND Android 16 16 KB emulator **`HybridSearchBenchmarkTest` (`1/1`, `12.011s`)** & **`ScreenshotDaoTest` (`2/2`)** passed cleanly; physical ARM64 profiling remains queued for connected hardware.
+1. **`Q-001` (Release Bundle & Physical ARM64 Runtime Verified):** Full R8-minified `app-release.aab` measures **`52.94 MB`** (`55,516,659` bytes) with **`~30.48 MB`** compressed `arm64-v8a` payload and all 8 64-bit `.so` files verified at **`0x4000`**. On physical **OPPO CPH2737** (`arm64-v8a`, SDK 36), `LiteRtTextEmbedderTest` passed in **`0.435s`** and R8 release cold start measured **`1,069 ms`** (`84,710 KB` `TOTAL PSS`).
+2. **`Q-002` (Implemented & Photo Picker Verified):** `dHash`/`pHash` thresholds + `TXN_ID`/`AMOUNT`/`DATE` receipt guardrails passed Photo Picker integration (`receipt_orig.png` + `receipt_near_dup.jpg` grouped; distinct `UTR 998877665544` receipt excluded cleanly); larger personal-gallery corpus calibration remains ongoing in Play Testing.
+3. **`Q-003` (Verified on Host JVM, API 36 16 KB Emulator & Physical ARM64):** Host 10,000-vector scan (`6.66 ms` vec P95 / `9.45 ms` hybrid P95), API 36 16 KB emulator `HybridSearchBenchmarkTest` (`12.011s`), and physical **OPPO CPH2737** `HybridSearchBenchmarkTest` (**`7.489s`**) + `ScreenshotDaoTest` (**`0.183s` / `0.074s`**) all passed.
 4. **`Q-004` (Phase 14 Drafted / Hosting Pending):** Complete Privacy Policy authored in [PRIVACY_POLICY.md](PRIVACY_POLICY.md); operator must publish to a public HTTPS URL and populate the Play Console support email prior to store submission.
