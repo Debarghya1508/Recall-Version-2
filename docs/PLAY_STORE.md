@@ -2,7 +2,7 @@
 
 > **Target Platform:** Google Play Store (`com.recall.app`)  
 > **App Version:** `versionCode = 1`, `versionName = "1.0.0"`  
-> **ADRs:** [DECISIONS.md](DECISIONS.md) (`ADR-001`, `ADR-002`, `ADR-005`, `ADR-006`, `ADR-009`, `ADR-010`, `ADR-014`, `ADR-023`)  
+> **ADRs:** [DECISIONS.md](DECISIONS.md) (`ADR-001`, `ADR-005`, `ADR-006`, `ADR-009`, `ADR-010`, `ADR-014`, `ADR-023`, `ADR-025`)  
 > **Public Privacy Policy Draft:** [PRIVACY_POLICY.md](PRIVACY_POLICY.md)  
 > **License Attribution Matrix:** [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md)
 
@@ -14,7 +14,7 @@
 | :--- | :--- | :--- | :--- |
 | **Target API Level** | Starting **August 31, 2026**, new apps & updates must target **Android 16 (API 36)+**. | `compileSdk = 36`, `targetSdk = 36`, `minSdk = 26`. | **Verified** |
 | **16 KB Memory Page Size** | API 35+ apps with 64-bit `.so` libraries must use 16 KB ELF alignment (`0x4000`) & uncompressed packaging. | `useLegacyPackaging = false` in `app/build.gradle.kts`; **all 8** `arm64-v8a` & `x86_64` `.so` files in `app-release.aab` verified at `min_p_align = 0x4000` (Section 3). | **Verified** |
-| **Photo & Video Permissions** | `READ_MEDIA_IMAGES` disallowed unless declared gallery/backup manager. | **Omitted** (`READ_MEDIA_IMAGES` & `READ_MEDIA_VISUAL_USER_SELECTED` absent). Uses permissionless `PickMultipleVisualMedia` + Share Intent (`ADR-002`). | **Verified** |
+| **Photo & Video Permissions** | `READ_MEDIA_IMAGES` requires Google Play Photo & Video Permissions Declaration proving core continuous gallery indexing. | **Declared (`READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, `READ_EXTERNAL_STORAGE <= 32`)** per `ADR-025` for automatic offline OCR/search across screenshots & photos (`ALL_PHOTOS` / `SCREENSHOTS_ONLY`), with Photo Picker + Share fallback if denied. Must complete Play Console declaration at submission. | **Declaration Req.** |
 | **Scoped Storage & Deletion** | Android 11+ prohibits silent gallery media deletion. | Recall Clean invokes `MediaStore.createDeleteRequest` system consent dialog (`ADR-019`). | **Verified** |
 | **Notification Permission** | `POST_NOTIFICATIONS` runtime grant on Android 13+. | Requested contextually upon user reminder confirmation; in-app reminder list remains accessible if denied. | **Verified** |
 | **Exact Alarm Restrictions** | `USE_EXACT_ALARM` prohibited outside Alarm/Clock/Calendar apps. | **Never declared.** Dual WorkManager + inexact `AlarmManager` fallback (`ADR-010`, `ADR-017`). | **Verified** |
@@ -28,8 +28,8 @@
 Measured directly from `:app:bundleRelease :app:assembleRelease` (`versionCode = 1`, `versionName = "1.0.0"`, R8 `isMinifyEnabled = true`, `isShrinkResources = true`):
 
 - **Generated Artifacts:**
-  - `app/build/outputs/bundle/release/app-release.aab`: **`52.95 MB`** (`55,517,230` bytes across all 4 ABIs + R8 mapping)
-  - `app/build/outputs/apk/release/app-release-unsigned.apk`: **`86.12 MB`** (`90,307,812` bytes universal all-ABI R8 release APK)
+  - `app/build/outputs/bundle/release/app-release.aab`: **`52.98 MB`** (`55,554,502` bytes across all 4 ABIs + R8 mapping)
+  - `app/build/outputs/apk/release/app-release-unsigned.apk`: **`86.14 MB`** (`90,324,304` bytes universal all-ABI R8 release APK)
 - **AAB Size Component Breakdown (`app-release.aab`):**
   - `base/assets/` (37 files, including `all-MiniLM-L6-v2-int8.tflite` + `vocab.txt` + `open_source_licenses.txt` + ML Kit bundled OCR assets): **`21.80 MB`** compressed (`25.22 MB` uncompressed)
   - `base/dex/`: **`2.28 MB`** compressed (`4.85 MB` uncompressed)

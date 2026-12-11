@@ -574,6 +574,9 @@ interface DuplicateDao {
     )
     suspend fun findRowsMissingHashes(): List<CleanupHashSourceRow>
 
+    @Query("SELECT source_uri FROM screenshots WHERE source_uri IS NOT NULL")
+    suspend fun findKnownSourceUris(): List<String>
+
     @Query("UPDATE screenshots SET dhash = :dhash, phash = :phash WHERE id = :id")
     suspend fun updatePerceptualHashes(id: String, dhash: Long, phash: Long)
 

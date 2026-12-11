@@ -1,5 +1,7 @@
 package com.recall.app.feature.onboarding
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,10 +36,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.recall.app.core.model.MediaAccessLevel
 import com.recall.app.core.ui.components.RecallTopBar
+import com.recall.app.core.ui.permissions.MediaPermissionHelper
 import com.recall.app.core.ui.theme.RecallSpacing
 import com.recall.app.core.ui.theme.RecallThemeTokens
 import kotlinx.coroutines.launch
@@ -170,6 +175,17 @@ fun PermissionPrivacyScreen(
     modifier: Modifier = Modifier,
     viewModel: OnboardingViewModel = hiltViewModel(),
 ) {
+    val context = LocalContext.current
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        if (MediaPermissionHelper.resolveAccessLevel(context) != MediaAccessLevel.NONE) {
+            viewModel.enableAutoImportAndComplete(onCompleted)
+        } else {
+            viewModel.completeManualOnlyOnboarding(onCompleted)
+        }
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         RecallTopBar(
             title = "Privacy & Permissions",
@@ -201,9 +217,9 @@ fun PermissionPrivacyScreen(
             )
             PrivacyPromiseCard(
                 icon = Icons.Default.PhotoLibrary,
-                title = "Permissionless Photo Picker",
-                body = "You choose the exact screenshots to import via Android's system Photo Picker or " +
-                    "Share menu—no full gallery scan required.",
+                title = "Automatic Photo & Screenshot Discovery",
+                body = "Grant photo access so Recall automatically indexes new photos and screenshots " +
+                    "offline via MediaStore, or skip anytime to pick photos manually.",
             )
             PrivacyPromiseCard(
                 icon = Icons.Default.NotificationsNone,
@@ -217,20 +233,26 @@ fun PermissionPrivacyScreen(
             verticalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
         ) {
             Button(
-                onClick = { viewModel.completeOnboarding(onCompleted) },
+                onClick = {
+                    if (MediaPermissionHelper.resolveAccessLevel(context) != MediaAccessLevel.NONE) {
+                        viewModel.enableAutoImportAndComplete(onCompleted)
+                    } else {
+                        mediaPermissionLauncher.launch(MediaPermissionHelper.requiredMediaPermissions())
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
             ) {
-                Text("Get Started")
+                Text("Enable Automatic Import & Start")
             }
             OutlinedButton(
-                onClick = { viewModel.completeOnboarding(onCompleted) },
+                onClick = { viewModel.completeManualOnlyOnboarding(onCompleted) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),
             ) {
-                Text("Explore Empty Workspace")
+                Text("Use Manual Picker Only")
             }
         }
     }

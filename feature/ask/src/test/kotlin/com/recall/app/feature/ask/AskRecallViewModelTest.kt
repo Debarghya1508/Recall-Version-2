@@ -63,6 +63,8 @@ class AskRecallViewModelTest {
             override suspend fun setBiometricLockEnabled(enabled: Boolean) = Unit
             override suspend fun setLockTimeoutSeconds(seconds: Int) = Unit
             override suspend fun setIncludeSensitiveInSearch(include: Boolean) = Unit
+            override suspend fun setAutoImportScreenshots(enabled: Boolean) = Unit
+            override suspend fun setAutoImportScope(scope: com.recall.app.core.model.AutoImportScope) = Unit
             override suspend fun clearAll() = Unit
         }
 

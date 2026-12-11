@@ -16,6 +16,7 @@ import com.recall.app.core.model.CleanupResult
 import com.recall.app.core.model.CollectionRepository
 import com.recall.app.core.model.IndexingJobStatus
 import com.recall.app.core.model.IndexingStatus
+import com.recall.app.core.model.MediaAutoSyncManager
 import com.recall.app.core.model.MediaStatus
 import com.recall.app.core.model.NormalizedRect
 import com.recall.app.core.model.OcrBlock
@@ -211,4 +212,8 @@ abstract class MediaModule {
     @Binds
     @Singleton
     abstract fun bindCollectionRepository(impl: CollectionRepositoryImpl): CollectionRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindMediaAutoSyncManager(impl: MediaAutoSyncManagerImpl): MediaAutoSyncManager
 }

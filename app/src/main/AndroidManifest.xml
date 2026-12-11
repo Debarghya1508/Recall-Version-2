@@ -3,10 +3,11 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-      Privacy Guarantee (ADR-002, ADR-009, ADR-010):
+      Privacy Guarantee (ADR-009, ADR-010, ADR-025):
       - NO INTERNET or ACCESS_NETWORK_STATE in v1.0.
-      - NO READ_MEDIA_IMAGES / READ_MEDIA_VIDEO (uses permissionless Photo Picker + Share Intent).
       - NO USE_EXACT_ALARM.
+      - READ_MEDIA_IMAGES / READ_EXTERNAL_STORAGE (<=32) / READ_MEDIA_VISUAL_USER_SELECTED
+        used strictly on-device for automatic screenshot discovery (requires Play Photo/Video declaration).
     -->
     <uses-permission
         android:name="android.permission.INTERNET"
@@ -14,6 +15,11 @@
     <uses-permission
         android:name="android.permission.ACCESS_NETWORK_STATE"
         tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
 
     <application
         android:name=".RecallApplication"

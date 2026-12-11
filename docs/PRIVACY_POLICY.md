@@ -20,7 +20,7 @@ When you import screenshots via the **Android Photo Picker** or **Share Sheet**,
 - **Cloud Backup Disabled:** `android:allowBackup="false"` prevents automatic cloud backup of Recall's local database and Keystore-protected metadata.
 
 ## 3. Permissions We Use (and What We Do Not Ask For)
-- **Android Photo Picker & Share Intent:** Recall uses permissionless system Photo Picker access and does **not** request broad `READ_MEDIA_IMAGES` storage access in v1.0.0.
+- **Photos & Images (`READ_MEDIA_IMAGES` / `READ_MEDIA_VISUAL_USER_SELECTED` / `READ_EXTERNAL_STORAGE`):** Used optionally on-device so Recall can automatically discover and index your photos and screenshots (or only screenshots if selected in Settings) into your local offline search database. Photos never leave your device, and you can decline this permission and import manually via Android Photo Picker or Share Intent at any time.
 - **Biometric / Device Credential Lock (`USE_BIOMETRIC`):** Optional app lock backed by Android `BiometricPrompt`, dynamic `FLAG_SECURE` screen-capture blocking on locked or sensitive screens, and Android Keystore AES-GCM encryption for local sensitive metadata.
 - **Notifications (`POST_NOTIFICATIONS`):** Requested only when you confirm creating a reminder in Recall Remind. Sensitive screenshots never surface OCR text inside reminder notifications.
 

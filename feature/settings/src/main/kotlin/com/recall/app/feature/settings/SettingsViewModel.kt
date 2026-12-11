@@ -6,6 +6,9 @@ import com.recall.app.core.database.dao.SearchDao
 import com.recall.app.core.datastore.ThemeMode
 import com.recall.app.core.datastore.UserPreferences
 import com.recall.app.core.datastore.UserPreferencesRepository
+import com.recall.app.core.model.AutoImportScope
+import com.recall.app.core.model.MediaAccessLevel
+import com.recall.app.core.model.MediaAutoSyncManager
 import com.recall.app.core.model.ScreenshotRepository
 import com.recall.app.core.model.SearchRepository
 import com.recall.app.core.security.AppLockManager
@@ -27,6 +30,7 @@ class SettingsViewModel @Inject constructor(
     private val searchDao: SearchDao,
     private val keystoreManager: KeystoreManager,
     private val appLockManager: AppLockManager,
+    private val mediaAutoSyncManager: MediaAutoSyncManager,
 ) : ViewModel() {
 
     val preferences: StateFlow<UserPreferences> = preferencesRepository.preferences.stateIn(
@@ -57,6 +61,29 @@ class SettingsViewModel @Inject constructor(
 
     fun setIncludeSensitiveInSearch(include: Boolean) {
         viewModelScope.launch { preferencesRepository.setIncludeSensitiveInSearch(include) }
+    }
+
+    fun setAutoImportEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setAutoImportScreenshots(enabled)
+            if (enabled) {
+                if (mediaAutoSyncManager.currentAccessLevel() != MediaAccessLevel.NONE) {
+                    mediaAutoSyncManager.ensureAutoSyncScheduled()
+                    mediaAutoSyncManager.syncNow()
+                }
+            } else {
+                mediaAutoSyncManager.cancelAutoSync()
+            }
+        }
+    }
+
+    fun setAutoImportScope(scope: AutoImportScope) {
+        viewModelScope.launch {
+            preferencesRepository.setAutoImportScope(scope)
+            if (mediaAutoSyncManager.currentAccessLevel() != MediaAccessLevel.NONE) {
+                mediaAutoSyncManager.syncNow()
+            }
+        }
     }
 
     fun clearSearchHistory() {

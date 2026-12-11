@@ -24,7 +24,7 @@
 | :--- | :--- | :--- | :--- |
 | **`LIM-001`** | **OCR Scripts** | Bengali (`bn`) and non-Latin/non-Devanagari scripts (Tamil, Telugu, Arabic, etc.) are **unsupported** by ML Kit Text Recognition v2 (`ADR-005`). | Documented in v1.0 UI; pluggable `OcrEngine` allows future engine integration in v1.1+. |
 | **`LIM-002`** | **Visual Search** | Text-to-image queries with zero OCR text (e.g., `"blue shirt"` on an unlabelled photo) are **excluded from v1.0** (`ADR-007`). | Gated behind Phase 10B feasibility test (MobileCLIP/SigLIP size & RAM budget) + optional Play Asset Delivery. |
-| **`LIM-003`** | **Media Ingestion** | Automatic background scanning of `DCIM/Screenshots` via `READ_MEDIA_IMAGES` is **excluded from v1.0** to ensure Google Play Policy compliance (`ADR-002`). | Evaluate Play Console declaration feasibility in v1.1+. |
+| **`LIM-003`** | **Play Policy Declaration** | Declaring `READ_MEDIA_IMAGES` for automatic All-Photos & Screenshot discovery (`ADR-025`) requires submitting Google Play's **Photo & Video Permissions Declaration** demonstrating core offline visual-memory indexing; manual Photo Picker + Share fallback remain built in. | Complete Play Console Photo & Video Permissions Declaration & screencast during Play submission. |
 | **`LIM-004`** | **Generative QA** | Ask Recall uses deterministic extractive QA & templates—no free-form generative LLM (`ADR-008`). | Re-evaluate only if on-device LLM hardware/size/hallucination constraints pass Phase 12+ gates. |
 | **`LIM-005`** | **Vault Boundary** | Recall's Biometric Lock protects Recall's index and app-private copies, **not** original files stored in the device's system Gallery (`ADR-009`). | Clearly disclosed in Onboarding, Privacy & Security screen, and Vault copy. |
 

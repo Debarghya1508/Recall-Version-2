@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 enum class ScreenshotSourceType {
     PHOTO_PICKER,
     SHARE_INTENT,
+    MEDIASTORE,
     DEMO,
 }
 

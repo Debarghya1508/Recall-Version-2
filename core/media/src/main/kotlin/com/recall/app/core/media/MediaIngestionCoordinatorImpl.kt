@@ -29,6 +29,7 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 @Singleton
@@ -178,7 +179,14 @@ class MediaIngestionCoordinatorImpl @Inject constructor(
             id = id,
             sha256 = sha256,
             sourceType = source.sourceType.name,
-            sourceUri = if (source.sourceType == ScreenshotSourceType.PHOTO_PICKER) source.uriString else null,
+            sourceUri = if (
+                source.sourceType == ScreenshotSourceType.PHOTO_PICKER ||
+                source.sourceType == ScreenshotSourceType.MEDIASTORE
+            ) {
+                source.uriString
+            } else {
+                null
+            },
             privateMediaPath = privatePath,
             thumbnailPath = thumbPath,
             mediaStatus = MediaStatus.AVAILABLE.name,
@@ -187,19 +195,24 @@ class MediaIngestionCoordinatorImpl @Inject constructor(
             width = metadata.width,
             height = metadata.height,
             fileSizeBytes = sizeBytes,
-            capturedAtMs = metadata.capturedAtMs ?: now,
+            capturedAtMs = metadata.capturedAtMs ?: source.capturedAtMsHint ?: now,
             contentDateMs = null,
             importedAtMs = now,
             dhash = null,
             phash = null,
             isDemo = source.sourceType == ScreenshotSourceType.DEMO,
         )
-        screenshotDao.upsertScreenshot(entity)
-        enqueueWorker(id)
+        withContext(NonCancellable) {
+            screenshotDao.upsertScreenshot(entity)
+            enqueueWorker(id)
+        }
         return StageOutcome.ENQUEUED
     }
 
     private fun stageToPrivateIfNeeded(uri: Uri, sourceType: ScreenshotSourceType): File? {
+        if (sourceType == ScreenshotSourceType.MEDIASTORE) {
+            return null
+        }
         if (sourceType == ScreenshotSourceType.PHOTO_PICKER) {
             val persistable = runCatching {
                 context.contentResolver.takePersistableUriPermission(

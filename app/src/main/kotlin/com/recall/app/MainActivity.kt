@@ -42,6 +42,7 @@ import com.recall.app.core.datastore.ThemeMode
 import com.recall.app.core.datastore.UserPreferencesRepository
 import com.recall.app.core.media.ImportedSource
 import com.recall.app.core.media.MediaIngestionCoordinator
+import com.recall.app.core.model.MediaAutoSyncManager
 import com.recall.app.core.model.ScreenshotSourceType
 import com.recall.app.core.model.SmartCategory
 import com.recall.app.core.security.AppLockManager
@@ -91,6 +92,7 @@ data class MainUiState(
 class MainViewModel @Inject constructor(
     preferencesRepository: UserPreferencesRepository,
     private val ingestionCoordinator: MediaIngestionCoordinator,
+    private val mediaAutoSyncManager: MediaAutoSyncManager,
     val appLockManager: AppLockManager,
 ) : ViewModel() {
     val uiState: StateFlow<MainUiState> = preferencesRepository.preferences
@@ -123,6 +125,13 @@ class MainViewModel @Inject constructor(
             _openIndexingTrigger.value += 1
         }
     }
+
+    fun syncNewMediaOnForeground() {
+        viewModelScope.launch {
+            mediaAutoSyncManager.ensureAutoSyncScheduled()
+            mediaAutoSyncManager.syncNow()
+        }
+    }
 }
 
 @AndroidEntryPoint
@@ -136,6 +145,7 @@ class MainActivity : FragmentActivity() {
                 biometricEnabled = state.biometricLockEnabled,
                 timeoutSeconds = state.lockTimeoutSeconds,
             )
+            mainViewModel.syncNewMediaOnForeground()
         }
 
         override fun onStop(owner: LifecycleOwner) {

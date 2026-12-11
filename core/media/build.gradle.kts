@@ -13,6 +13,7 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:common"))
     implementation(project(":core:database"))
+    implementation(project(":core:datastore"))
     implementation(project(":core:ai"))
     implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.work.runtime.ktx)

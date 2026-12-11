@@ -1,5 +1,7 @@
 package com.recall.app.feature.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,15 +51,19 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.recall.app.core.datastore.ThemeMode
+import com.recall.app.core.model.AutoImportScope
+import com.recall.app.core.model.MediaAccessLevel
 import com.recall.app.core.security.BiometricAuthHelper
 import com.recall.app.core.security.BiometricCapability
 import com.recall.app.core.ui.components.RecallTopBar
+import com.recall.app.core.ui.permissions.MediaPermissionHelper
 import com.recall.app.core.ui.theme.RecallSpacing
 import com.recall.app.core.ui.theme.RecallThemeTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
@@ -67,6 +73,13 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        val granted = MediaPermissionHelper.resolveAccessLevel(context) != MediaAccessLevel.NONE
+        viewModel.setAutoImportEnabled(granted)
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -93,6 +106,21 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+
+            item {
+                AutoImportSettingsCard(
+                    enabled = prefs.autoImportScreenshots,
+                    scope = prefs.autoImportScope,
+                    onToggle = { nextEnabled ->
+                        if (nextEnabled && MediaPermissionHelper.resolveAccessLevel(context) == MediaAccessLevel.NONE) {
+                            mediaPermissionLauncher.launch(MediaPermissionHelper.requiredMediaPermissions())
+                        } else {
+                            viewModel.setAutoImportEnabled(nextEnabled)
+                        }
+                    },
+                    onSelectScope = viewModel::setAutoImportScope,
+                )
             }
 
             item {
@@ -425,6 +453,60 @@ private fun SettingsRowCard(icon: ImageVector, title: String, subtitle: String, 
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AutoImportSettingsCard(
+    enabled: Boolean,
+    scope: AutoImportScope,
+    onToggle: (Boolean) -> Unit,
+    onSelectScope: (AutoImportScope) -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, RecallThemeTokens.extendedColors.hairlineBorder),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(RecallSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = RecallSpacing.md)) {
+                    Text(
+                        text = "Automatic Photo & Screenshot Import",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "Automatically discover and index new device images offline via MediaStore.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = enabled, onCheckedChange = onToggle)
+            }
+            if (enabled) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(RecallSpacing.sm)) {
+                    FilterChip(
+                        selected = scope == AutoImportScope.ALL_PHOTOS,
+                        onClick = { onSelectScope(AutoImportScope.ALL_PHOTOS) },
+                        label = { Text("All Photos") },
+                    )
+                    FilterChip(
+                        selected = scope == AutoImportScope.SCREENSHOTS_ONLY,
+                        onClick = { onSelectScope(AutoImportScope.SCREENSHOTS_ONLY) },
+                        label = { Text("Screenshots Only") },
+                    )
+                }
             }
         }
     }

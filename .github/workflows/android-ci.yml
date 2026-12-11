@@ -40,6 +40,5 @@ jobs:
             test -f "$MANIFEST"
             ! grep -q "android.permission.INTERNET" "$MANIFEST"
             ! grep -q "android.permission.ACCESS_NETWORK_STATE" "$MANIFEST"
-            ! grep -q "android.permission.READ_MEDIA_IMAGES" "$MANIFEST"
             ! grep -q "android.permission.USE_EXACT_ALARM" "$MANIFEST"
           done

@@ -4,10 +4,14 @@ import com.recall.app.core.model.AppResult
 import com.recall.app.core.model.ImportBatchSummary
 import com.recall.app.core.model.ScreenshotSourceType
 
-data class ImportedSource(val uriString: String, val sourceType: ScreenshotSourceType)
+data class ImportedSource(
+    val uriString: String,
+    val sourceType: ScreenshotSourceType,
+    val capturedAtMsHint: Long? = null,
+)
 
 /**
- * Media staging contract for Photo Picker, Share Intent, and Demo Dataset ingestion.
+ * Media staging contract for MediaStore auto-sync, Photo Picker, Share Intent, and Demo Dataset ingestion.
  */
 interface MediaIngestionCoordinator {
     suspend fun enqueueImport(sources: List<ImportedSource>): AppResult<ImportBatchSummary>

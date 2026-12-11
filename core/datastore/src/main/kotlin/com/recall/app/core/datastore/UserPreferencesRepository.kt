@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.recall.app.core.model.AutoImportScope
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -34,6 +35,8 @@ data class UserPreferences(
     val biometricLockEnabled: Boolean = false,
     val lockTimeoutSeconds: Int = 0,
     val includeSensitiveInSearch: Boolean = false,
+    val autoImportScreenshots: Boolean = true,
+    val autoImportScope: AutoImportScope = AutoImportScope.ALL_PHOTOS,
 )
 
 interface UserPreferencesRepository {
@@ -49,6 +52,10 @@ interface UserPreferencesRepository {
 
     suspend fun setIncludeSensitiveInSearch(include: Boolean)
 
+    suspend fun setAutoImportScreenshots(enabled: Boolean)
+
+    suspend fun setAutoImportScope(scope: AutoImportScope)
+
     suspend fun clearAll()
 }
 
@@ -61,6 +68,8 @@ class DataStoreUserPreferencesRepository @Inject constructor(@param:ApplicationC
         val biometricLockEnabled = booleanPreferencesKey("biometric_lock_enabled")
         val lockTimeoutSeconds = intPreferencesKey("lock_timeout_seconds")
         val includeSensitiveInSearch = booleanPreferencesKey("include_sensitive_in_search")
+        val autoImportScreenshots = booleanPreferencesKey("auto_import_screenshots")
+        val autoImportScope = stringPreferencesKey("auto_import_scope")
     }
 
     override val preferences: Flow<UserPreferences> = context.recallDataStore.data.map { prefs ->
@@ -72,6 +81,10 @@ class DataStoreUserPreferencesRepository @Inject constructor(@param:ApplicationC
             biometricLockEnabled = prefs[Keys.biometricLockEnabled] ?: false,
             lockTimeoutSeconds = prefs[Keys.lockTimeoutSeconds] ?: 0,
             includeSensitiveInSearch = prefs[Keys.includeSensitiveInSearch] ?: false,
+            autoImportScreenshots = prefs[Keys.autoImportScreenshots] ?: true,
+            autoImportScope = prefs[Keys.autoImportScope]
+                ?.let { runCatching { AutoImportScope.valueOf(it) }.getOrNull() }
+                ?: AutoImportScope.ALL_PHOTOS,
         )
     }
 
@@ -93,6 +106,14 @@ class DataStoreUserPreferencesRepository @Inject constructor(@param:ApplicationC
 
     override suspend fun setIncludeSensitiveInSearch(include: Boolean) {
         context.recallDataStore.edit { it[Keys.includeSensitiveInSearch] = include }
+    }
+
+    override suspend fun setAutoImportScreenshots(enabled: Boolean) {
+        context.recallDataStore.edit { it[Keys.autoImportScreenshots] = enabled }
+    }
+
+    override suspend fun setAutoImportScope(scope: AutoImportScope) {
+        context.recallDataStore.edit { it[Keys.autoImportScope] = scope.name }
     }
 
     override suspend fun clearAll() {

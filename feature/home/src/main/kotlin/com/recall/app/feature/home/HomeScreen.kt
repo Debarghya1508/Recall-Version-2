@@ -1,5 +1,7 @@
 package com.recall.app.feature.home
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -36,10 +39,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -49,20 +54,26 @@ import androidx.lifecycle.viewModelScope
 import com.recall.app.core.database.dao.MemoryClusterDao
 import com.recall.app.core.database.dao.ReminderDao
 import com.recall.app.core.database.dao.ScreenshotDao
+import com.recall.app.core.datastore.UserPreferencesRepository
 import com.recall.app.core.model.IndexingStatus
+import com.recall.app.core.model.MediaAccessLevel
+import com.recall.app.core.model.MediaAutoSyncManager
 import com.recall.app.core.model.MediaStatus
 import com.recall.app.core.model.ScreenshotSummary
 import com.recall.app.core.ui.components.RecallEmptyState
 import com.recall.app.core.ui.components.RecallSearchPill
 import com.recall.app.core.ui.components.ScreenshotGridCard
+import com.recall.app.core.ui.permissions.MediaPermissionHelper
 import com.recall.app.core.ui.theme.RecallSpacing
 import com.recall.app.core.ui.theme.RecallThemeTokens
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 @Immutable
 data class HomeUiState(
@@ -70,6 +81,8 @@ data class HomeUiState(
     val activeJobsCount: Int = 0,
     val remindersCount: Int = 0,
     val clustersCount: Int = 0,
+    val autoImportEnabled: Boolean = true,
+    val mediaAccessLevel: MediaAccessLevel = MediaAccessLevel.NONE,
     val recentScreenshots: List<ScreenshotSummary> = emptyList(),
 )
 
@@ -78,19 +91,41 @@ class HomeViewModel @Inject constructor(
     screenshotDao: ScreenshotDao,
     reminderDao: ReminderDao,
     memoryClusterDao: MemoryClusterDao,
+    private val preferencesRepository: UserPreferencesRepository,
+    private val mediaAutoSyncManager: MediaAutoSyncManager,
 ) : ViewModel() {
+
+    private val accessLevelFlow = MutableStateFlow(mediaAutoSyncManager.currentAccessLevel())
 
     val uiState: StateFlow<HomeUiState> = combine(
         screenshotDao.observeAll(includeSensitive = false),
         screenshotDao.observeIncompleteJobs(),
         reminderDao.observeReminders(),
         memoryClusterDao.observeClusters(),
-    ) { screenshots, jobs, reminders, clusters ->
+        preferencesRepository.preferences,
+        accessLevelFlow,
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val screenshots = values[0] as List<com.recall.app.core.database.entity.ScreenshotEntity>
+
+        @Suppress("UNCHECKED_CAST")
+        val jobs = values[1] as List<com.recall.app.core.database.entity.ScreenshotEntity>
+
+        @Suppress("UNCHECKED_CAST")
+        val reminders = values[2] as List<Any>
+
+        @Suppress("UNCHECKED_CAST")
+        val clusters = values[3] as List<Any>
+        val prefs = values[4] as com.recall.app.core.datastore.UserPreferences
+        val access = values[5] as MediaAccessLevel
+
         HomeUiState(
             totalIndexedCount = screenshots.size,
             activeJobsCount = jobs.size,
             remindersCount = reminders.size,
             clustersCount = clusters.size,
+            autoImportEnabled = prefs.autoImportScreenshots,
+            mediaAccessLevel = access,
             recentScreenshots = screenshots.take(10).map { entity ->
                 ScreenshotSummary(
                     id = entity.id,
@@ -112,6 +147,29 @@ class HomeViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = HomeUiState(),
     )
+
+    fun refreshAccessAndSyncIfAllowed() {
+        val level = mediaAutoSyncManager.currentAccessLevel()
+        accessLevelFlow.value = level
+        if (level != MediaAccessLevel.NONE) {
+            viewModelScope.launch {
+                mediaAutoSyncManager.ensureAutoSyncScheduled()
+                mediaAutoSyncManager.syncNow()
+            }
+        }
+    }
+
+    fun onPermissionResult(grantedAny: Boolean) {
+        val level = mediaAutoSyncManager.currentAccessLevel()
+        accessLevelFlow.value = level
+        viewModelScope.launch {
+            preferencesRepository.setAutoImportScreenshots(grantedAny || level != MediaAccessLevel.NONE)
+            if (level != MediaAccessLevel.NONE) {
+                mediaAutoSyncManager.ensureAutoSyncScheduled()
+                mediaAutoSyncManager.syncNow()
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -128,6 +186,18 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val mediaPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        val grantedAny = results.values.any { it } ||
+            MediaPermissionHelper.resolveAccessLevel(context) != MediaAccessLevel.NONE
+        viewModel.onPermissionResult(grantedAny)
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshAccessAndSyncIfAllowed()
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -200,13 +270,23 @@ fun HomeScreen(
                 }
             }
 
+            if (state.autoImportEnabled && state.mediaAccessLevel == MediaAccessLevel.NONE) {
+                item {
+                    AutoImportPermissionCard(
+                        onAllowClick = {
+                            mediaPermLauncher.launch(MediaPermissionHelper.requiredMediaPermissions())
+                        },
+                    )
+                }
+            }
+
             if (state.recentScreenshots.isEmpty()) {
                 item {
                     RecallEmptyState(
                         icon = Icons.Default.PhotoLibrary,
                         title = "Your visual memory is empty",
-                        description = "Import screenshots via Photo Picker or Share Intent. Offline OCR, " +
-                            "semantic search, and entity extraction start automatically on-device.",
+                        description = "Allow automatic photo & screenshot import above or pick images manually. " +
+                            "Offline OCR, semantic search, and entity extraction run automatically on-device.",
                         primaryActionLabel = "Open Import & Queue",
                         onPrimaryAction = onOpenIndexing,
                     )
@@ -265,6 +345,35 @@ private fun QuickHubCard(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+@Composable
+private fun AutoImportPermissionCard(onAllowClick: () -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(RecallSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
+        ) {
+            Text(
+                text = "Enable Automatic Photo & Screenshot Import",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = "Grant photo access so Recall automatically indexes saved photos, receipts, and screenshots " +
+                    "100% offline in the background.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(onClick = onAllowClick) {
+                Text("Allow Auto-Import")
+            }
         }
     }
 }

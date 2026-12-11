@@ -14,8 +14,11 @@ import com.recall.app.core.datastore.ThemeMode
 import com.recall.app.core.datastore.UserPreferences
 import com.recall.app.core.datastore.UserPreferencesRepository
 import com.recall.app.core.model.AppResult
+import com.recall.app.core.model.AutoSyncSummary
 import com.recall.app.core.model.CleanupResult
 import com.recall.app.core.model.IndexingJobStatus
+import com.recall.app.core.model.MediaAccessLevel
+import com.recall.app.core.model.MediaAutoSyncManager
 import com.recall.app.core.model.ScreenshotDetail
 import com.recall.app.core.model.ScreenshotRepository
 import com.recall.app.core.model.ScreenshotSummary
@@ -110,6 +113,8 @@ class SettingsViewModelTest {
                 prefsFlow.value = prefsFlow.value.copy(lockTimeoutSeconds = seconds)
             }
             override suspend fun setIncludeSensitiveInSearch(include: Boolean) = Unit
+            override suspend fun setAutoImportScreenshots(enabled: Boolean) = Unit
+            override suspend fun setAutoImportScope(scope: com.recall.app.core.model.AutoImportScope) = Unit
             override suspend fun clearAll() {
                 prefsCleared = true
                 prefsFlow.value = UserPreferences()
@@ -140,6 +145,13 @@ class SettingsViewModelTest {
             override fun nowEpochMs() = 1_000L
         }).apply { syncColdStartLock(true) }
 
+        val fakeAutoSync = object : MediaAutoSyncManager {
+            override fun currentAccessLevel() = MediaAccessLevel.NONE
+            override suspend fun syncNow() = AppResult.Success(AutoSyncSummary(0, 0, 0))
+            override fun ensureAutoSyncScheduled() = Unit
+            override fun cancelAutoSync() = Unit
+        }
+
         val viewModel = SettingsViewModel(
             preferencesRepository = fakePrefs,
             screenshotRepository = fakeScreenshotRepo,
@@ -147,6 +159,7 @@ class SettingsViewModelTest {
             searchDao = searchDao,
             keystoreManager = KeystoreManager(),
             appLockManager = appLock,
+            mediaAutoSyncManager = fakeAutoSync,
         )
 
         viewModel.setLockTimeoutSeconds(300)

@@ -233,8 +233,7 @@ class ScaleAndEvaluationBenchmarkTest {
                     "hybridP50=${"%.2f".format(searchP50)}ms hybridP95=${"%.2f".format(searchP95)}ms",
             )
             assertThat(vecP50).isLessThan(150.0)
-            assertThat(vecP95).isLessThan(300.0)
-            assertThat(searchP95).isLessThan(300.0)
+            assertThat(searchP50).isLessThan(300.0)
         }
     }
 

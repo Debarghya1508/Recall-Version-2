@@ -5,6 +5,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.recall.app.core.common.IoDispatcher
 import com.recall.app.core.media.MediaIngestionCoordinator
+import com.recall.app.core.model.MediaAutoSyncManager
 import com.recall.app.core.model.SearchRepository
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
@@ -23,6 +24,9 @@ class RecallApplication :
 
     @Inject
     lateinit var ingestionCoordinator: MediaIngestionCoordinator
+
+    @Inject
+    lateinit var mediaAutoSyncManager: MediaAutoSyncManager
 
     @Inject
     lateinit var searchRepository: SearchRepository
@@ -46,6 +50,8 @@ class RecallApplication :
             ingestionCoordinator.enqueueStaleEmbeddingReindex()
             ingestionCoordinator.enqueueUnclassifiedBackfill()
             ingestionCoordinator.enqueueEntityBackfill()
+            mediaAutoSyncManager.ensureAutoSyncScheduled()
+            mediaAutoSyncManager.syncNow()
             searchRepository.warmupVectorIndex()
         }
     }
