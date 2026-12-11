@@ -7,6 +7,8 @@ import com.recall.app.core.datastore.UserPreferencesRepository
 import com.recall.app.core.model.AppResult
 import com.recall.app.core.model.AskRecallEngine
 import com.recall.app.core.model.QaResponse
+import com.recall.app.core.model.SearchRepository
+import com.recall.app.core.model.SpendAnalyticsSummary
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -24,18 +26,45 @@ data class AskRecallUiState(
     val isSearching: Boolean = false,
     val response: QaResponse? = null,
     val errorMessage: String? = null,
+    val spendWindowDays: Int = 90,
+    val spendAnalytics: SpendAnalyticsSummary? = null,
 )
 
 @HiltViewModel
 class AskRecallViewModel @Inject constructor(
     private val askRecallEngine: AskRecallEngine,
     private val preferencesRepository: UserPreferencesRepository,
+    private val searchRepository: SearchRepository?,
 ) : ViewModel() {
+
+    constructor(
+        askRecallEngine: AskRecallEngine,
+        preferencesRepository: UserPreferencesRepository,
+    ) : this(askRecallEngine, preferencesRepository, null)
 
     private val _uiState = MutableStateFlow(AskRecallUiState())
     val uiState: StateFlow<AskRecallUiState> = _uiState.asStateFlow()
 
     private var activeJob: Job? = null
+
+    init {
+        if (searchRepository != null) {
+            loadSpendAnalytics(90)
+        }
+    }
+
+    fun loadSpendAnalytics(windowDays: Int = _uiState.value.spendWindowDays) {
+        val repo = searchRepository ?: return
+        _uiState.update { it.copy(spendWindowDays = windowDays) }
+        viewModelScope.launch {
+            val prefs = runCatching { preferencesRepository.preferences.first() }.getOrNull()
+            val includeSensitive = prefs?.includeSensitiveInSearch ?: false
+            when (val res = repo.computeSpendAnalytics(includeSensitive = includeSensitive, daysBack = windowDays)) {
+                is AppResult.Success -> _uiState.update { it.copy(spendAnalytics = res.value) }
+                is AppResult.Failure -> Unit
+            }
+        }
+    }
 
     fun onQuestionChange(value: String) {
         _uiState.update { it.copy(questionInput = value, errorMessage = null) }
@@ -82,6 +111,14 @@ class AskRecallViewModel @Inject constructor(
 
     fun clearAnswer() {
         activeJob?.cancel()
-        _uiState.update { AskRecallUiState() }
+        _uiState.update {
+            it.copy(
+                questionInput = "",
+                submittedQuestion = null,
+                isSearching = false,
+                response = null,
+                errorMessage = null,
+            )
+        }
     }
 }

@@ -1,8 +1,10 @@
 package com.recall.app.core.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -272,15 +274,39 @@ fun ScreenshotThumbnailBox(screenshot: ScreenshotSummary, modifier: Modifier = M
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ScreenshotGridCard(screenshot: ScreenshotSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ScreenshotGridCard(
+    screenshot: ScreenshotSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    isSelected: Boolean = false,
+) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, RecallThemeTokens.extendedColors.hairlineBorder),
+        border = BorderStroke(
+            width = if (isSelected) 2.dp else 1.dp,
+            color = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                RecallThemeTokens.extendedColors.hairlineBorder
+            },
+        ),
         modifier = modifier
             .clip(MaterialTheme.shapes.medium)
-            .clickable(role = Role.Button, onClick = onClick)
+            .let { base ->
+                if (onLongClick != null) {
+                    base.combinedClickable(
+                        role = Role.Button,
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                    )
+                } else {
+                    base.clickable(role = Role.Button, onClick = onClick)
+                }
+            }
             .semantics {
                 contentDescription = if (screenshot.isSensitive) {
                     "Sensitive screenshot preview hidden"
@@ -295,6 +321,44 @@ fun ScreenshotGridCard(screenshot: ScreenshotSummary, onClick: () -> Unit, modif
                 .aspectRatio(0.75f),
         ) {
             ScreenshotThumbnailBox(screenshot = screenshot, modifier = Modifier.fillMaxSize())
+
+            if (isSelected) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = "Selected",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier
+                            .padding(4.dp)
+                            .size(16.dp),
+                    )
+                }
+            }
+
+            if (screenshot.isVaulted) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = "AES-GCM Vaulted",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(4.dp)
+                            .size(14.dp),
+                    )
+                }
+            }
 
             if (screenshot.isFavorite) {
                 Surface(

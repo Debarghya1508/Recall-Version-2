@@ -7,6 +7,8 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.recall.app.core.ai.OcrEngine
 import com.recall.app.core.ai.PerceptualHasher
+import com.recall.app.core.ai.VisualAnalysisResult
+import com.recall.app.core.ai.VisualAnalyzer
 import com.recall.app.core.common.IoDispatcher
 import com.recall.app.core.common.RecallLogger
 import com.recall.app.core.database.dao.ScreenshotDao
@@ -33,6 +35,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
     private val bitmapDecoder: SafeBitmapDecoder,
     private val ocrEngine: OcrEngine,
     private val perceptualHasher: PerceptualHasher,
+    private val visualAnalyzer: VisualAnalyzer,
     private val postOcrCoordinator: PostOcrPipelineCoordinator,
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
@@ -49,10 +52,13 @@ class IndexScreenshotWorker @AssistedInject constructor(
 
         val bitmap = decodeSafely(row) ?: return@withContext Result.failure()
         val hashes: Pair<Long, Long>?
+        val visual: VisualAnalysisResult
         val ocrResult = try {
             hashes = runCatching {
                 perceptualHasher.computeDHash(bitmap) to perceptualHasher.computePHash(bitmap)
             }.getOrNull()
+            visual = runCatching { visualAnalyzer.analyze(bitmap, screenshotId) }
+                .getOrElse { VisualAnalysisResult() }
             ocrEngine.recognize(bitmap, screenshotId)
         } finally {
             bitmap.recycle()
@@ -73,7 +79,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
                 Result.failure()
             }
             is AppResult.Success -> {
-                persistOcrSuccess(row, ocrResult.value, hashes)
+                persistOcrSuccess(row, ocrResult.value, hashes, visual)
                 Result.success()
             }
         }
@@ -110,7 +116,12 @@ class IndexScreenshotWorker @AssistedInject constructor(
         return bitmap
     }
 
-    private suspend fun persistOcrSuccess(row: ScreenshotEntity, doc: OcrDocument, hashes: Pair<Long, Long>?) {
+    private suspend fun persistOcrSuccess(
+        row: ScreenshotEntity,
+        doc: OcrDocument,
+        hashes: Pair<Long, Long>?,
+        visual: VisualAnalysisResult,
+    ) {
         val docEntity = OcrDocumentEntity(
             screenshotId = row.id,
             rawText = doc.rawText,
@@ -141,7 +152,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
             collectionLabels = "",
         )
 
-        val stage = postOcrCoordinator.buildArtifacts(row.id, doc)
+        val stage = postOcrCoordinator.buildArtifacts(row.id, doc, visual)
         val embeddingResult = stage.embeddings
         val entityArtifacts = stage.entities
         val classification = stage.classification
@@ -156,12 +167,16 @@ class IndexScreenshotWorker @AssistedInject constructor(
                 dhash = hashes?.first ?: row.dhash,
                 phash = hashes?.second ?: row.phash,
                 isSensitive = classification.isSensitive,
+                visualTags = visual.visualLabels.joinToString(", "),
+                dominantColors = visual.dominantColors.joinToString(", "),
+                colorSignature = visual.colorSignature ?: row.colorSignature,
             ),
             ocrDocument = docEntity,
             ocrBlocks = blockEntities,
             fts = ftsEntity.copy(
                 entityTokens = entityArtifacts.ftsEntityTokens,
                 collectionLabels = classification.ftsCollectionLabels,
+                visualTokens = stage.ftsVisualTokens,
             ),
             embeddings = embeddingResult.entities,
             entities = entityArtifacts.rows,

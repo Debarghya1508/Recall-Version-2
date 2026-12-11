@@ -1,6 +1,6 @@
 # Known Issues, Technical Debt & Unresolved Questions — Recall
 
-> **Last Updated:** 2026-12-11 (Post-Physical ARM64 Hardware Verification on OPPO CPH2737)  
+> **Last Updated:** 2026-12-11 (Post-Power Pack v1.1 Verification)  
 > **Related Docs:** [DECISIONS.md](DECISIONS.md) | [PROGRESS.md](PROGRESS.md)
 
 ---
@@ -23,7 +23,7 @@
 | ID | Category | Limitation | Target Resolution |
 | :--- | :--- | :--- | :--- |
 | **`LIM-001`** | **OCR Scripts** | Bengali (`bn`) and non-Latin/non-Devanagari scripts (Tamil, Telugu, Arabic, etc.) are **unsupported** by ML Kit Text Recognition v2 (`ADR-005`). | Documented in v1.0 UI; pluggable `OcrEngine` allows future engine integration in v1.1+. |
-| **`LIM-002`** | **Visual Search** | Text-to-image queries with zero OCR text (e.g., `"blue shirt"` on an unlabelled photo) are **excluded from v1.0** (`ADR-007`). | Gated behind Phase 10B feasibility test (MobileCLIP/SigLIP size & RAM budget) + optional Play Asset Delivery. |
+| **`LIM-002`** | **Visual Search** | Bundled ML Kit Image Labeling, dominant HSV color tags, and `Find Similar` palette/pHash similarity now support common object & color queries on zero-text photos (`ADR-026`); open-vocabulary dual-encoder multimodal search (e.g., dense natural-language image captions via MobileCLIP/SigLIP) remains excluded to stay under `< 60 MB`. | Re-evaluate heavier CLIP/SigLIP only with Play Asset Delivery in future major versions. |
 | **`LIM-003`** | **Play Policy Declaration** | Declaring `READ_MEDIA_IMAGES` for automatic All-Photos & Screenshot discovery (`ADR-025`) requires submitting Google Play's **Photo & Video Permissions Declaration** demonstrating core offline visual-memory indexing; manual Photo Picker + Share fallback remain built in. | Complete Play Console Photo & Video Permissions Declaration & screencast during Play submission. |
 | **`LIM-004`** | **Generative QA** | Ask Recall uses deterministic extractive QA & templates—no free-form generative LLM (`ADR-008`). | Re-evaluate only if on-device LLM hardware/size/hallucination constraints pass Phase 12+ gates. |
 | **`LIM-005`** | **Vault Boundary** | Recall's Biometric Lock protects Recall's index and app-private copies, **not** original files stored in the device's system Gallery (`ADR-009`). | Clearly disclosed in Onboarding, Privacy & Security screen, and Vault copy. |
@@ -32,7 +32,7 @@
 
 ## 3. Open Technical Questions to Resolve via Experiments
 
-1. **`Q-001` (Release Bundle & Physical ARM64 Runtime Verified):** Full R8-minified `app-release.aab` measures **`52.94 MB`** (`55,516,659` bytes) with **`~30.48 MB`** compressed `arm64-v8a` payload and all 8 64-bit `.so` files verified at **`0x4000`**. On physical **OPPO CPH2737** (`arm64-v8a`, SDK 36), `LiteRtTextEmbedderTest` passed in **`0.435s`** and R8 release cold start measured **`1,069 ms`** (`84,710 KB` `TOTAL PSS`).
+1. **`Q-001` (Power Pack Release Bundle Verified; Physical Hardware Baseline Re-Run Pending USB Auth):** Full R8-minified Power Pack `app-release.aab` measures **`81.73 MB`** (`85,702,631` bytes) with **`~39.13 MB`** compressed `arm64-v8a` payload and all **12** 64-bit `.so` files verified at **`0x4000`**. Prior v1.0.0 baseline on physical **OPPO CPH2737** (`arm64-v8a`, SDK 36) measured `LiteRtTextEmbedderTest` in **`0.435s`** and R8 cold start in **`1,069 ms`** (`84,710 KB` `TOTAL PSS`); Power Pack was live-verified end-to-end on API 36 emulator (`recall_api36_ps16k`) while `OPPO CPH2737` was unplugged/unauthorized.
 2. **`Q-002` (Implemented & Photo Picker Verified):** `dHash`/`pHash` thresholds + `TXN_ID`/`AMOUNT`/`DATE` receipt guardrails passed Photo Picker integration (`receipt_orig.png` + `receipt_near_dup.jpg` grouped; distinct `UTR 998877665544` receipt excluded cleanly); larger personal-gallery corpus calibration remains ongoing in Play Testing.
 3. **`Q-003` (Verified on Host JVM, API 36 16 KB Emulator & Physical ARM64):** Host 10,000-vector scan (`6.66 ms` vec P95 / `9.45 ms` hybrid P95), API 36 16 KB emulator `HybridSearchBenchmarkTest` (`12.011s`), and physical **OPPO CPH2737** `HybridSearchBenchmarkTest` (**`7.489s`**) + `ScreenshotDaoTest` (**`0.183s` / `0.074s`**) all passed.
 4. **`Q-004` (Phase 14 Drafted / Hosting Pending):** Complete Privacy Policy authored in [PRIVACY_POLICY.md](PRIVACY_POLICY.md); operator must publish to a public HTTPS URL and populate the Play Console support email prior to store submission.

@@ -9,10 +9,16 @@ object SnippetExtractor {
 
     private const val MAX_SNIPPET_CHARS = 140
 
-    fun extract(normalizedText: String, preferredBlockText: String?, facets: ParsedQueryFacets): String? {
+    fun extract(
+        normalizedText: String,
+        preferredBlockText: String?,
+        facets: ParsedQueryFacets,
+        visualFallbackSummary: String? = null,
+    ): String? {
         val candidateSource = normalizedText.trim()
         if (candidateSource.isEmpty()) {
-            return preferredBlockText?.trim()?.take(MAX_SNIPPET_CHARS)?.ifEmpty { null }
+            val block = preferredBlockText?.trim()?.take(MAX_SNIPPET_CHARS)?.ifEmpty { null }
+            return block ?: visualFallbackSummary?.trim()?.take(MAX_SNIPPET_CHARS)?.ifEmpty { null }
         }
 
         val lower = candidateSource.lowercase(Locale.ROOT)

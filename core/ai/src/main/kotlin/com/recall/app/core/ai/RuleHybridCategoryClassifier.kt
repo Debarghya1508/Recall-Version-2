@@ -30,7 +30,7 @@ class RuleHybridCategoryClassifier @Inject constructor() : CategoryClassifier {
         val scores = LinkedHashMap<SmartCategory, Float>()
 
         scoreRuleCategories(lower, rawText, entityTypes, scores)
-        scoreSensitiveCategory(lower, rawText, scores)
+        scoreSensitiveCategory(lower, rawText, entityTypes, scores)
 
         val filtered = scores
             .filterValues { it >= ASSIGN_THRESHOLD }
@@ -70,11 +70,16 @@ class RuleHybridCategoryClassifier @Inject constructor() : CategoryClassifier {
     /**
      * High-precision sensitive detector avoiding false positives on ordinary UPI/bank receipts.
      */
-    private fun scoreSensitiveCategory(lower: String, raw: String, out: MutableMap<SmartCategory, Float>) {
+    private fun scoreSensitiveCategory(
+        lower: String,
+        raw: String,
+        entityTypes: Set<EntityType>,
+        out: MutableMap<SmartCategory, Float>,
+    ) {
         val signals: List<Pair<Float, Boolean>> = listOf(
             0.92f to otpSecretRegex.containsMatchIn(lower),
             0.90f to credentialRegex.containsMatchIn(lower),
-            0.88f to wifiCredentialRegex.containsMatchIn(lower),
+            0.88f to (wifiCredentialRegex.containsMatchIn(lower) || EntityType.WIFI_CONFIG in entityTypes),
             0.86f to (panRegex.containsMatchIn(raw) && lower.contains("pan")),
             0.88f to (aadhaarRegex.containsMatchIn(raw) && ("aadhaar" in lower || "uidai" in lower)),
             0.84f to (lower.contains("passport") && passportRegex.containsMatchIn(raw)),

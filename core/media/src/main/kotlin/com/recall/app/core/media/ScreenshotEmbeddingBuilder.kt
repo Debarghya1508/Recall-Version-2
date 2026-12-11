@@ -32,8 +32,20 @@ class ScreenshotEmbeddingBuilder @Inject constructor(
     val targetModelVersion: Int
         get() = textEmbedder.modelVersion
 
-    suspend fun buildEmbeddings(screenshotId: String, document: OcrDocument): EmbeddingBuildResult {
-        val chunks = TextChunker.buildChunks(document)
+    suspend fun buildEmbeddings(
+        screenshotId: String,
+        document: OcrDocument,
+        visualContextText: String? = null,
+    ): EmbeddingBuildResult {
+        val textChunks = TextChunker.buildChunks(document)
+        val visualChunk = visualContextText?.trim()?.takeIf { it.isNotBlank() }?.let {
+            TextChunker.TextChunk(
+                chunkIndex = VISUAL_CHUNK_INDEX,
+                blockId = null,
+                text = it,
+            )
+        }
+        val chunks = if (visualChunk != null) textChunks + visualChunk else textChunks
         if (chunks.isEmpty()) {
             return EmbeddingBuildResult(
                 entities = emptyList(),
@@ -112,6 +124,7 @@ class ScreenshotEmbeddingBuilder @Inject constructor(
 
     companion object {
         const val QUANTIZATION_INT8_L2 = "INT8_L2"
+        private const val VISUAL_CHUNK_INDEX = -2
         private const val TAG = "ScreenshotEmbedBuild"
     }
 }

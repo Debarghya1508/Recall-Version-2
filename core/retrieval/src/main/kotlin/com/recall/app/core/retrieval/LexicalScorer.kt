@@ -1,10 +1,12 @@
 package com.recall.app.core.retrieval
 
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ln
 
 /**
- * Pure Kotlin field-weighted BM25 lexical scorer over OCR body, top blocks, entities, and labels.
+ * Pure Kotlin field-weighted BM25 lexical scorer over OCR body, top blocks, entities,
+ * collection labels, and visual tags/colors with bounded typo tolerance.
  */
 object LexicalScorer {
 
@@ -14,6 +16,7 @@ object LexicalScorer {
         val topBlocksText: String,
         val entityTokensText: String,
         val collectionLabelsText: String,
+        val visualTokensText: String = "",
     )
 
     private val splitRegex = Regex("""[^\p{L}\p{N}]+""")
@@ -30,6 +33,7 @@ object LexicalScorer {
                 topCounts = countTerms(doc.topBlocksText),
                 entityCounts = countTerms(doc.entityTokensText),
                 labelCounts = countTerms(doc.collectionLabelsText),
+                visualCounts = countTerms(doc.visualTokensText),
                 normalizedBodyLower = doc.bodyText.lowercase(Locale.ROOT),
             )
         }
@@ -87,28 +91,68 @@ object LexicalScorer {
         val topCounts: Map<String, Int>,
         val entityCounts: Map<String, Int>,
         val labelCounts: Map<String, Int>,
+        val visualCounts: Map<String, Int>,
         val normalizedBodyLower: String,
     ) {
         val effectiveLength: Double = (
             bodyCounts.values.sum() +
                 topCounts.values.sum() * 1.3 +
                 entityCounts.values.sum() * 2.0 +
-                labelCounts.values.sum() * 1.2
+                labelCounts.values.sum() * 1.2 +
+                visualCounts.values.sum() * 1.4
             ).coerceAtLeast(1.0)
 
         fun containsTerm(term: String): Boolean = weightedTf(term) > 0.0
 
         fun weightedTf(term: String): Double {
-            val bodyTf = (bodyCounts[term] ?: 0) * 1.0 + prefixMatches(bodyCounts, term) * 0.45
+            val exactBody = (bodyCounts[term] ?: 0) * 1.0 + prefixMatches(bodyCounts, term) * 0.45
             val topTf = (topCounts[term] ?: 0) * 1.3
             val entityTf = (entityCounts[term] ?: 0) * 2.0
             val labelTf = (labelCounts[term] ?: 0) * 1.2
-            return bodyTf + topTf + entityTf + labelTf
+            val visualTf = (visualCounts[term] ?: 0) * 1.4 + prefixMatches(visualCounts, term) * 0.6
+            val direct = exactBody + topTf + entityTf + labelTf + visualTf
+            if (direct > 0.0) return direct
+            return (fuzzyMatches(bodyCounts, term) + fuzzyMatches(entityCounts, term)) * 0.38
         }
 
         private fun prefixMatches(counts: Map<String, Int>, term: String): Int {
             if (term.length < 4 || counts.containsKey(term)) return 0
             return counts.entries.sumOf { (k, v) -> if (k.startsWith(term)) v else 0 }
         }
+
+        private fun fuzzyMatches(counts: Map<String, Int>, term: String): Int {
+            if (term.length < 4 || counts.isEmpty()) return 0
+            val maxDist = if (term.length >= 7) 2 else 1
+            var hits = 0
+            for ((token, count) in counts) {
+                if (token.length >= 4 && abs(token.length - term.length) <= maxDist && token[0] == term[0]) {
+                    if (editDistanceBounded(term, token, maxDist) <= maxDist) {
+                        hits += count
+                    }
+                }
+            }
+            return hits
+        }
+    }
+
+    internal fun editDistanceBounded(a: String, b: String, maxDist: Int): Int {
+        if (a == b) return 0
+        if (abs(a.length - b.length) > maxDist) return maxDist + 1
+        var prev = IntArray(b.length + 1) { it }
+        var curr = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            curr[0] = i
+            var rowMin = curr[0]
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                curr[j] = minOf(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+                if (curr[j] < rowMin) rowMin = curr[j]
+            }
+            if (rowMin > maxDist) return maxDist + 1
+            val tmp = prev
+            prev = curr
+            curr = tmp
+        }
+        return prev[b.length]
     }
 }

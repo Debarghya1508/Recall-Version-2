@@ -12,6 +12,9 @@ enum class EntityType {
     TRACKING_ID,
     ORG,
     DEADLINE,
+    QR_CODE,
+    BARCODE,
+    WIFI_CONFIG,
 }
 
 enum class ConfidenceLevel {

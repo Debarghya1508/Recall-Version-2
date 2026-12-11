@@ -2,6 +2,7 @@ package com.recall.app.feature.search
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -67,6 +69,8 @@ import com.recall.app.core.common.TimeProvider
 import com.recall.app.core.database.dao.SearchDao
 import com.recall.app.core.database.entity.SearchHistoryEntity
 import com.recall.app.core.model.SearchEmptyReason
+import com.recall.app.core.model.SearchMediaFilter
+import com.recall.app.core.model.SearchSortOrder
 import com.recall.app.core.ui.components.RecallEmptyState
 import com.recall.app.core.ui.components.RecallTopBar
 import com.recall.app.core.ui.components.ScreenshotGridCard
@@ -124,6 +128,8 @@ private val suggestedPrompts = listOf(
     "Train ticket from last week",
     "AI internship December deadline",
     "Python binary search",
+    "QR code",
+    "blue shirt",
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -288,7 +294,11 @@ fun SearchResultsScreen(
                 onQueryChange = { editableQuery = it },
                 onSubmit = { viewModel.submitQuery(editableQuery) },
                 preferContentDate = state.preferContentDate,
+                mediaFilter = state.mediaFilter,
+                sortOrder = state.sortOrder,
                 onToggleDateMode = viewModel::toggleDateMode,
+                onSelectMediaFilter = viewModel::selectMediaFilter,
+                onSelectSortOrder = viewModel::selectSortOrder,
             )
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -361,7 +371,11 @@ private fun SearchResultsHeaderBar(
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
     preferContentDate: Boolean,
+    mediaFilter: SearchMediaFilter,
+    sortOrder: SearchSortOrder,
     onToggleDateMode: (Boolean) -> Unit,
+    onSelectMediaFilter: (SearchMediaFilter) -> Unit,
+    onSelectSortOrder: (SearchSortOrder) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -380,7 +394,10 @@ private fun SearchResultsHeaderBar(
             shape = MaterialTheme.shapes.extraLarge,
             modifier = Modifier.fillMaxWidth(),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(RecallSpacing.sm)) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
+        ) {
             FilterChip(
                 selected = preferContentDate,
                 onClick = { onToggleDateMode(true) },
@@ -390,6 +407,38 @@ private fun SearchResultsHeaderBar(
                 selected = !preferContentDate,
                 onClick = { onToggleDateMode(false) },
                 label = { Text("Capture Date") },
+            )
+            FilterChip(
+                selected = mediaFilter == SearchMediaFilter.ALL,
+                onClick = { onSelectMediaFilter(SearchMediaFilter.ALL) },
+                label = { Text("All Media") },
+            )
+            FilterChip(
+                selected = mediaFilter == SearchMediaFilter.HAS_QR_BARCODE,
+                onClick = { onSelectMediaFilter(SearchMediaFilter.HAS_QR_BARCODE) },
+                label = { Text("QR & Barcodes") },
+            )
+            FilterChip(
+                selected = mediaFilter == SearchMediaFilter.VISUAL_NO_TEXT,
+                onClick = { onSelectMediaFilter(SearchMediaFilter.VISUAL_NO_TEXT) },
+                label = { Text("Visual / Objects") },
+            )
+            FilterChip(
+                selected = mediaFilter == SearchMediaFilter.FAVORITES_ONLY,
+                onClick = { onSelectMediaFilter(SearchMediaFilter.FAVORITES_ONLY) },
+                label = { Text("Favorites") },
+            )
+            FilterChip(
+                selected = sortOrder == SearchSortOrder.AMOUNT_DESC,
+                onClick = {
+                    val next = if (sortOrder == SearchSortOrder.AMOUNT_DESC) {
+                        SearchSortOrder.RELEVANCE
+                    } else {
+                        SearchSortOrder.AMOUNT_DESC
+                    }
+                    onSelectSortOrder(next)
+                },
+                label = { Text("Amount ↓") },
             )
         }
     }
@@ -528,8 +577,8 @@ private fun SearchEmptyContent(emptyReason: SearchEmptyReason?, query: String, o
             else -> RecallEmptyState(
                 icon = Icons.Default.SearchOff,
                 title = "No matching results for \"$query\"",
-                description = "Recall v1.0 searches OCR text, extracted IDs, amounts, dates, and categories. " +
-                    "Visual-only attributes without OCR text are planned for a future multimodal update.",
+                description = "Recall searches OCR text, extracted IDs, QR/barcodes, detected objects, " +
+                    "colors, and categories offline. Try broader terms or clear active filters.",
             )
         }
     }

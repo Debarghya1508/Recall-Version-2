@@ -1,8 +1,8 @@
-# Google Play & Commercial Release Packet — Recall (`v1.0.0`)
+# Google Play & Commercial Release Packet — Recall (`v1.1.0`)
 
 > **Target Platform:** Google Play Store (`com.recall.app`)  
-> **App Version:** `versionCode = 1`, `versionName = "1.0.0"`  
-> **ADRs:** [DECISIONS.md](DECISIONS.md) (`ADR-001`, `ADR-005`, `ADR-006`, `ADR-009`, `ADR-010`, `ADR-014`, `ADR-023`, `ADR-025`)  
+> **App Version:** `versionCode = 1`, `versionName = "1.0.0"` (Power Pack branch targeting `v1.1.0`)  
+> **ADRs:** [DECISIONS.md](DECISIONS.md) (`ADR-001`, `ADR-005`, `ADR-006`, `ADR-009`, `ADR-010`, `ADR-014`, `ADR-023`, `ADR-025`, `ADR-026`)  
 > **Public Privacy Policy Draft:** [PRIVACY_POLICY.md](PRIVACY_POLICY.md)  
 > **License Attribution Matrix:** [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md)
 
@@ -13,7 +13,7 @@
 | Requirement | Policy / Rule | Recall Verified Implementation | Status |
 | :--- | :--- | :--- | :--- |
 | **Target API Level** | Starting **August 31, 2026**, new apps & updates must target **Android 16 (API 36)+**. | `compileSdk = 36`, `targetSdk = 36`, `minSdk = 26`. | **Verified** |
-| **16 KB Memory Page Size** | API 35+ apps with 64-bit `.so` libraries must use 16 KB ELF alignment (`0x4000`) & uncompressed packaging. | `useLegacyPackaging = false` in `app/build.gradle.kts`; **all 8** `arm64-v8a` & `x86_64` `.so` files in `app-release.aab` verified at `min_p_align = 0x4000` (Section 3). | **Verified** |
+| **16 KB Memory Page Size** | API 35+ apps with 64-bit `.so` libraries must use 16 KB ELF alignment (`0x4000`) & uncompressed packaging. | `useLegacyPackaging = false` in `app/build.gradle.kts`; **all 12** `arm64-v8a` & `x86_64` `.so` files in `app-release.aab` (including ML Kit Image Labeling & Barhopper) verified at `min_p_align = 0x4000`. | **Verified** |
 | **Photo & Video Permissions** | `READ_MEDIA_IMAGES` requires Google Play Photo & Video Permissions Declaration proving core continuous gallery indexing. | **Declared (`READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, `READ_EXTERNAL_STORAGE <= 32`)** per `ADR-025` for automatic offline OCR/search across screenshots & photos (`ALL_PHOTOS` / `SCREENSHOTS_ONLY`), with Photo Picker + Share fallback if denied. Must complete Play Console declaration at submission. | **Declaration Req.** |
 | **Scoped Storage & Deletion** | Android 11+ prohibits silent gallery media deletion. | Recall Clean invokes `MediaStore.createDeleteRequest` system consent dialog (`ADR-019`). | **Verified** |
 | **Notification Permission** | `POST_NOTIFICATIONS` runtime grant on Android 13+. | Requested contextually upon user reminder confirmation; in-app reminder list remains accessible if denied. | **Verified** |
@@ -25,30 +25,21 @@
 
 ## 2. Observed Release Bundle & Binary Audit (`app-release.aab`)
 
-Measured directly from `:app:bundleRelease :app:assembleRelease` (`versionCode = 1`, `versionName = "1.0.0"`, R8 `isMinifyEnabled = true`, `isShrinkResources = true`):
+Measured directly from `:app:bundleRelease :app:assembleRelease` (`versionCode = 1`, `versionName = "1.0.0"` with Power Pack features, R8 `isMinifyEnabled = true`, `isShrinkResources = true`):
 
 - **Generated Artifacts:**
-  - `app/build/outputs/bundle/release/app-release.aab`: **`52.98 MB`** (`55,554,502` bytes across all 4 ABIs + R8 mapping)
-  - `app/build/outputs/apk/release/app-release-unsigned.apk`: **`86.14 MB`** (`90,324,304` bytes universal all-ABI R8 release APK)
+  - `app/build/outputs/bundle/release/app-release.aab`: **`81.73 MB`** (`85,702,631` bytes across all 4 ABIs + R8 mapping)
+  - `app/build/outputs/apk/release/app-release-unsigned.apk`: **`149.15 MB`** (`156,396,916` bytes universal all-ABI R8 release APK)
 - **AAB Size Component Breakdown (`app-release.aab`):**
-  - `base/assets/` (37 files, including `all-MiniLM-L6-v2-int8.tflite` + `vocab.txt` + `open_source_licenses.txt` + ML Kit bundled OCR assets): **`21.80 MB`** compressed (`25.22 MB` uncompressed)
-  - `base/dex/`: **`2.28 MB`** compressed (`4.85 MB` uncompressed)
-  - `base/lib/arm64-v8a/` (4 `.so` libraries): **`5.95 MB`** compressed (`14.84 MB` uncompressed)
-  - `base/lib/armeabi-v7a/` (4 `.so` libraries): **`4.66 MB`** compressed
-  - `base/lib/x86_64/` (4 `.so` libraries): **`6.63 MB`** compressed
-  - `base/lib/x86/` (4 `.so` libraries): **`6.81 MB`** compressed
-  - `base/res/` + `base/resources.pb` + `base/root/` + `base/manifest/`: **`0.45 MB`** compressed
-  - `BUNDLE-METADATA/.../baseline.prof` + `proguard.map` bundled cleanly for ART startup optimization & Play Console deobfuscation.
-- **Estimated Single-ABI (`arm64-v8a`) Compressed Payload:** **`~30.48 MB`** (`21.80 + 2.28 + 5.95 + 0.45`), well within the `< 60 MB` Play download target *(exact Play Console / `bundletool` delivery estimate should be confirmed upon upload)*.
+  - `base/assets/` (including `all-MiniLM-L6-v2-int8.tflite` + `vocab.txt` + `open_source_licenses.txt` + ML Kit bundled OCR, Image Labeling & Barcode assets): **`24.28 MB`** compressed
+  - `base/dex/`: **`2.64 MB`** compressed
+  - `base/lib/arm64-v8a/` (6 `.so` libraries, including `libbarhopper_v3.so` & `libmlkitcommonpipeline.so`): **`12.20 MB`** compressed
+  - All 4 ABIs (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) + `base/res/` + `BUNDLE-METADATA/.../baseline.prof` + `proguard.map` bundled cleanly for Play ABI splits & ART startup optimization.
+- **Estimated Single-ABI (`arm64-v8a`) Compressed Payload:** **`~39.13 MB`** (`assets + dex + arm64-v8a`, excl. <1 MB `res`), well within the `< 60 MB` Play download target *(exact Play Console / `bundletool` delivery estimate should be confirmed upon upload)*.
 
 ### Observed 64-Bit ELF `PT_LOAD` Alignment (`base/lib/arm64-v8a` & `x86_64`)
 
-| Native Library | ABI Size | Observed `PT_LOAD` Alignments | 16 KB Compliant (`>= 0x4000`) |
-| :--- | :--- | :--- | :--- |
-| `libandroidx.graphics.path.so` | `0.01 MB` | `[0x4000, 0x4000, 0x4000]` | **PASS** |
-| `libdatastore_shared_counter.so` | `0.01 MB` | `[0x4000, 0x4000, 0x4000, 0x4000]` | **PASS** |
-| `libmlkit_google_ocr_pipeline.so` | `10.55 MB` (`arm64`) / `11.09 MB` (`x86_64`) | `[0x4000, 0x4000, 0x4000]` | **PASS** |
-| `libtensorflowlite_jni.so` | `4.27 MB` (`arm64`) / `5.98 MB` (`x86_64`) | `[0x4000, 0x4000, 0x4000]` | **PASS** |
+All **12** 64-bit native `.so` libraries across `base/lib/arm64-v8a` (`6`) and `base/lib/x86_64` (`6`) — including newly added `libbarhopper_v3.so` (Barcode/QR) and `libmlkitcommonpipeline.so` (Image Labeling), alongside `libmlkit_google_ocr_pipeline.so`, `libtensorflowlite_jni.so`, `libandroidx.graphics.path.so`, and `libdatastore_shared_counter.so` — were inspected directly inside `app-release.aab` and verified **`min_p_align = 0x4000` (PASS)** for 16 KB ELF page alignment.
 
 ---
 
@@ -95,7 +86,7 @@ Complete verified coordinates (`releaseRuntimeClasspath`) are documented in [THI
 - **AndroidX / Compose BOM (`2026.06.01`) / Room (`2.8.5`) / Work (`2.12.0`) / DataStore (`1.3.0`) / Biometric (`1.4.0`) / Hilt (`2.58`):** Apache 2.0
 - **Kotlin (`2.2.20`) / Coroutines (`1.10.2`) / Serialization (`1.9.0`) / Coil 3 (`3.3.0`, no `coil-network-*`):** Apache 2.0
 - **LiteRT (`1.4.2`) & `all-MiniLM-L6-v2` (INT8 quantized):** Apache 2.0
-- **ML Kit Text Recognition v2 (`16.0.1` Latin & Devanagari):** Google ML Kit Terms of Service
+- **ML Kit Text Recognition v2 (`16.0.1` Latin & Devanagari), Image Labeling (`17.0.9`) & Barcode Scanning (`17.3.0`):** Google ML Kit Terms of Service
 
 ---
 

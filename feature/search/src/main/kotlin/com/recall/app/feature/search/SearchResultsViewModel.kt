@@ -11,8 +11,10 @@ import com.recall.app.core.model.AppResult
 import com.recall.app.core.model.MatchReason
 import com.recall.app.core.model.ScreenshotSummary
 import com.recall.app.core.model.SearchEmptyReason
+import com.recall.app.core.model.SearchMediaFilter
 import com.recall.app.core.model.SearchQuery
 import com.recall.app.core.model.SearchRepository
+import com.recall.app.core.model.SearchSortOrder
 import com.recall.app.core.model.SmartCategory
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -37,6 +39,8 @@ data class SearchResultsUiState(
     val query: String = "",
     val preferContentDate: Boolean = true,
     val selectedCategoryId: String? = null,
+    val mediaFilter: SearchMediaFilter = SearchMediaFilter.ALL,
+    val sortOrder: SearchSortOrder = SearchSortOrder.RELEVANCE,
     val isLoading: Boolean = false,
     val results: List<SearchResultCardUi> = emptyList(),
     val emptyReason: SearchEmptyReason? = null,
@@ -72,16 +76,32 @@ class SearchResultsViewModel @Inject constructor(
 
     fun submitQuery(newQuery: String) {
         val trimmed = newQuery.trim()
-        if (trimmed.isEmpty()) return
+        val state = _uiState.value
+        val hasStructuredFilter = state.selectedCategoryId != null || state.mediaFilter != SearchMediaFilter.ALL
+        if (trimmed.isEmpty() && !hasStructuredFilter) return
         _uiState.update { it.copy(query = trimmed) }
-        viewModelScope.launch {
-            searchDao.upsertSearchHistory(
-                SearchHistoryEntity(
-                    queryText = trimmed,
-                    lastSearchedMs = timeProvider.nowEpochMs(),
-                ),
-            )
+        if (trimmed.isNotEmpty()) {
+            viewModelScope.launch {
+                searchDao.upsertSearchHistory(
+                    SearchHistoryEntity(
+                        queryText = trimmed,
+                        lastSearchedMs = timeProvider.nowEpochMs(),
+                    ),
+                )
+            }
         }
+        runSearch()
+    }
+
+    fun selectMediaFilter(filter: SearchMediaFilter) {
+        if (_uiState.value.mediaFilter == filter) return
+        _uiState.update { it.copy(mediaFilter = filter) }
+        runSearch()
+    }
+
+    fun selectSortOrder(sort: SearchSortOrder) {
+        if (_uiState.value.sortOrder == sort) return
+        _uiState.update { it.copy(sortOrder = sort) }
         runSearch()
     }
 
@@ -120,6 +140,8 @@ class SearchResultsViewModel @Inject constructor(
                         categoryFilter = categoryFilter,
                         includeSensitive = includeSensitive,
                         preferContentDate = snapshot.preferContentDate,
+                        mediaFilter = snapshot.mediaFilter,
+                        sortBy = snapshot.sortOrder,
                         limit = 50,
                     ),
                 )

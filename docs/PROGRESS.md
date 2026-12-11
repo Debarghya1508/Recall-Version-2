@@ -1,6 +1,6 @@
 # Project Progress Log — Recall
 
-> **Current Phase:** Phase 14 Complete — v1.0.0 Release Candidate Ready for Signed Play Console Submission  
+> **Current Phase:** v1.1 Power Pack Complete (Built on Phases 0–14 Baseline)  
 > **Last Updated:** 2026-12-11  
 > **Workspace:** `c:\Users\rikde\Desktop\recall v2`  
 > **GitHub Remote:** `https://github.com/Debarghya1508/Recall-Version-2`
@@ -29,7 +29,29 @@
 
 ---
 
-## 2. Phase 14 Verification Results (Observed)
+## 2. Full Power Pack (`ADR-026`, v1.1) Verification Results (Observed)
+
+- **Capabilities Shipped:**
+  - **On-Device Vision AI & QR/Barcode Lens:** ML Kit Image Labeling (`17.0.9`) + Barcode/QR Scanning (`17.3.0`, extracting `QR_CODE`, `BARCODE`, `WIFI_CONFIG`, UPI/URL) + `DominantColorAnalyzer` HSV palette extraction + `chunk_index = -2` MiniLM visual vectors + `VisualSimilarityScorer` (**Find Similar** sheet in Recall Lens) + OCR `"Share"` action.
+  - **Enhanced Retrieval & Spend Insights:** Bounded Damerau-Levenshtein typo tolerance (`"indgo" -> IndiGo`), scrollable filter & sort chips (`All Media`, `QR & Barcodes`, `Visual / Objects`, `Favorites`, `Amount ↓`), and `SpendAnalyticsEngine` powering `Ask Recall`'s offline **`SpendAnalyticsCard`** (`30d` / `90d` / `365d` totals, category chips, monthly trend).
+  - **AES-256-GCM Private Vault, Batch UX & Home Widget:** App-private encrypted `vault/` storage (`VaultAndBatchRepositoryImpl` via Keystore AES-GCM + RAM-only Lens decryption + opt-in `MediaStore.createDeleteRequest` original removal, cleared cleanly in `wipeAllIndexData`), Home long-press multi-select (`Star` / `Sensitive` / `Remove`), and `RecallSearchWidgetProvider` deep-linking directly into `Search` and `Ask Recall`.
+  - **Room Schema `v1 -> v2` (`MIGRATION_1_2`):** Added `visual_tags`, `dominant_colors`, `color_signature`, `is_vaulted`, `vault_encrypted_path` to `screenshots` and `visual_tokens` to `screenshot_fts`.
+- **Full Post-Edit Build, Static Checks & Unit Tests (`task-3194`):**
+  - `.\gradlew.bat ktlintCheck detekt :core:model:test testDebugUnitTest compileDebugAndroidTestKotlin :app:assembleRelease :app:bundleRelease lintDebug --no-daemon` -> **`BUILD SUCCESSFUL`** (exit `0`, `2214` tasks, `5m 29s`).
+  - **`101` unit & Robolectric tests across `45` suites (`0` failures, `0` skipped, `0` errors)** — adds `VisualAndBarcodeEnhancementsTest`, `EnhancedRetrievalTest`, and `VaultFileCodecTest`.
+- **Instrumentation Schema & Migration Gate (API 36 `recall_api36_ps16k`):**
+  - `.\gradlew.bat :core:database:connectedDebugAndroidTest :core:database:ktlintCheck :core:database:detekt --no-daemon` -> **`3/3` instrumentation tests passed (`0` failures, `52s`)**, verifying real SQLite `MIGRATION_1_2` across all 16 tables + `@Fts4`.
+- **Power Pack Release Artifacts & 16 KB ELF Audit:**
+  - `app-release.aab`: **`81.73 MB`** (`85,702,631` bytes); compressed `arm64-v8a` single-ABI estimate **`~39.13 MB`** (`assets 24.28 MB + dex 2.64 MB + arm64 12.20 MB`), within `< 60 MB` Play download target.
+  - `app-release-unsigned.apk`: **`149.15 MB`** (`156,396,916` bytes universal R8 release APK).
+  - All **12** 64-bit ELF64 `.so` libraries (`arm64-v8a` & `x86_64`, including `libbarhopper_v3.so` & `libmlkitcommonpipeline.so`) verified **`min_p_align = 0x4000`**.
+  - Merged release `AndroidManifest.xml`: zero `INTERNET`, `ACCESS_NETWORK_STATE`, or `USE_EXACT_ALARM`.
+- **Live R8 Walkthrough on API 36 16 KB Emulator (`emulator-5554`):**
+  - Verified Widget deep-link intents (`--es recall_widget_dest search` / `ask`), typo-tolerant retrieval (`"indgo"` -> `IndiGo Flight Invoice`), textless color retrieval (`"blue"` -> `Colors: Blue, White`), Recall Lens `Visually Similar Photos` sheet + `Color` tags, `Ask Recall` **`Offline Spend Insights`** (`₹8,099 (4 txns)`, `Travel: ₹5,400`, `Payments & Finance: ₹2,699`), Home long-press Multi-Select (`1 Selected`, `Star`, `Sensitive`, `Remove`), live **AES-256-GCM Private Vault** (`Remove Gallery Original?` prompt with `Keep Both` / `Delete Gallery Copy`), and clean `logcat` (`0` crashes, `0` PII matches).
+
+---
+
+## 3. Phase 14 Verification Results (v1.0.0 Baseline Observed)
 
 - **Release Engineering & Signing (`app/build.gradle.kts`):** `versionCode = 1`, `versionName = "1.0.0"`, R8 shrinking/resource shrinking enabled, ABI/density Play App Bundle splits enabled, `useLegacyPackaging = false`, and configuration-cache-safe Play upload signing (`RECALL_RELEASE_*` env vars or gitignored `keystore.properties` via [keystore.properties.example](../keystore.properties.example)).
 - **License & Privacy Artifacts:** Resolved dependency coordinates from `:app:dependencies --configuration releaseRuntimeClasspath` exported to [open_source_licenses.txt](../app/src/main/assets/open_source_licenses.txt) (loaded on `Dispatchers.IO` inside Screen 17 `HelpAboutLicensesScreen`) + [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) + [PRIVACY_POLICY.md](PRIVACY_POLICY.md) + [PLAY_STORE.md](PLAY_STORE.md).

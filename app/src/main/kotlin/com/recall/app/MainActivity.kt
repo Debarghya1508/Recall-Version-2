@@ -68,6 +68,7 @@ import com.recall.app.feature.search.SearchScreen
 import com.recall.app.feature.settings.HelpAboutLicensesScreen
 import com.recall.app.feature.settings.PrivacySecurityScreen
 import com.recall.app.feature.settings.SettingsScreen
+import com.recall.app.widget.RecallSearchWidgetProvider
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -114,6 +115,19 @@ class MainViewModel @Inject constructor(
 
     private val _openIndexingTrigger = MutableStateFlow(0)
     val openIndexingTrigger: StateFlow<Int> = _openIndexingTrigger.asStateFlow()
+
+    private val _widgetDestinationTrigger = MutableStateFlow<String?>(null)
+    val widgetDestinationTrigger: StateFlow<String?> = _widgetDestinationTrigger.asStateFlow()
+
+    fun onWidgetDestinationRequested(destination: String?) {
+        if (!destination.isNullOrBlank()) {
+            _widgetDestinationTrigger.value = destination
+        }
+    }
+
+    fun consumeWidgetDestination() {
+        _widgetDestinationTrigger.value = null
+    }
 
     fun ingestSharedUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -165,11 +179,13 @@ class MainActivity : FragmentActivity() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(processLockObserver)
 
         handleShareIntent(intent)
+        handleWidgetIntent(intent)
 
         setContent {
             val state by mainViewModel.uiState.collectAsStateWithLifecycle()
             val isLocked by mainViewModel.appLockManager.isLocked.collectAsStateWithLifecycle()
             val openIndexingTrigger by mainViewModel.openIndexingTrigger.collectAsStateWithLifecycle()
+            val widgetDestTrigger by mainViewModel.widgetDestinationTrigger.collectAsStateWithLifecycle()
             var authError by remember { mutableStateOf<String?>(null) }
             var sensitiveScreenVisible by remember { mutableStateOf(false) }
 
@@ -207,6 +223,8 @@ class MainActivity : FragmentActivity() {
                         RecallNavShell(
                             onboardingCompleted = state.onboardingCompleted,
                             openIndexingTrigger = openIndexingTrigger,
+                            widgetDestTrigger = widgetDestTrigger,
+                            onWidgetDestinationConsumed = mainViewModel::consumeWidgetDestination,
                             onSensitiveVisibilityChange = { sensitive -> sensitiveScreenVisible = sensitive },
                         )
                     }
@@ -233,6 +251,15 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShareIntent(intent)
+        handleWidgetIntent(intent)
+    }
+
+    private fun handleWidgetIntent(intent: Intent?) {
+        val dest = intent?.getStringExtra(RecallSearchWidgetProvider.EXTRA_WIDGET_DESTINATION)
+        if (!dest.isNullOrBlank()) {
+            mainViewModel.onWidgetDestinationRequested(dest)
+            intent.removeExtra(RecallSearchWidgetProvider.EXTRA_WIDGET_DESTINATION)
+        }
     }
 
     private fun handleShareIntent(intent: Intent?) {
@@ -259,6 +286,8 @@ class MainActivity : FragmentActivity() {
 private fun RecallNavShell(
     onboardingCompleted: Boolean,
     openIndexingTrigger: Int,
+    widgetDestTrigger: String?,
+    onWidgetDestinationConsumed: () -> Unit,
     onSensitiveVisibilityChange: (Boolean) -> Unit,
 ) {
     val navController = rememberNavController()
@@ -277,6 +306,15 @@ private fun RecallNavShell(
         if (openIndexingTrigger > 0) {
             navController.navigate(RecallRoute.Indexing) { launchSingleTop = true }
         }
+    }
+
+    LaunchedEffect(widgetDestTrigger, onboardingCompleted) {
+        handleWidgetNavigation(
+            onboardingCompleted = onboardingCompleted,
+            widgetDestTrigger = widgetDestTrigger,
+            navController = navController,
+            onConsumed = onWidgetDestinationConsumed,
+        )
     }
 
     val topLevelDest = when {
@@ -409,6 +447,7 @@ private fun RecallNavHost(navController: androidx.navigation.NavHostController, 
                 screenshotId = route.screenshotId,
                 focusBlockId = route.focusBlockId,
                 onBack = { navController.popBackStack() },
+                onOpenScreenshot = { id -> navController.navigate(RecallRoute.LensDetail(id)) },
             )
         }
         composable<RecallRoute.Collections> {
@@ -463,4 +502,18 @@ private fun RecallNavHost(navController: androidx.navigation.NavHostController, 
             HelpAboutLicensesScreen(onBack = { navController.popBackStack() })
         }
     }
+}
+
+private fun handleWidgetNavigation(
+    onboardingCompleted: Boolean,
+    widgetDestTrigger: String?,
+    navController: androidx.navigation.NavHostController,
+    onConsumed: () -> Unit,
+) {
+    if (!onboardingCompleted || widgetDestTrigger.isNullOrBlank()) return
+    when (widgetDestTrigger) {
+        RecallSearchWidgetProvider.DEST_SEARCH -> navigateTopLevelTab(navController, TopLevelDestination.SEARCH)
+        RecallSearchWidgetProvider.DEST_ASK -> navigateTopLevelTab(navController, TopLevelDestination.ASK)
+    }
+    onConsumed()
 }

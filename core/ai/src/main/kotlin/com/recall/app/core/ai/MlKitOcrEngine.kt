@@ -132,21 +132,21 @@ class MlKitOcrEngine @Inject constructor(
         }
     }
 
-    private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { continuation ->
-        addOnSuccessListener { result ->
-            if (continuation.isActive) continuation.resume(result)
-        }
-        addOnFailureListener { exception ->
-            if (continuation.isActive) continuation.resumeWithException(exception)
-        }
-        addOnCanceledListener {
-            continuation.cancel()
-        }
-    }
-
     private companion object {
         const val TAG = "MlKitOcrEngine"
         const val ENGINE_VERSION = 1
+    }
+}
+
+internal suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { continuation ->
+    addOnSuccessListener { result ->
+        if (continuation.isActive) continuation.resume(result)
+    }
+    addOnFailureListener { exception ->
+        if (continuation.isActive) continuation.resumeWithException(exception)
+    }
+    addOnCanceledListener {
+        continuation.cancel()
     }
 }
 
@@ -164,4 +164,8 @@ abstract class AiModule {
     @Binds
     @Singleton
     abstract fun bindPerceptualHasher(impl: AndroidPerceptualHasher): PerceptualHasher
+
+    @Binds
+    @Singleton
+    abstract fun bindVisualAnalyzer(impl: MlKitVisionAnalyzer): VisualAnalyzer
 }

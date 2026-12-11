@@ -52,7 +52,20 @@ class RegexContextualEntityExtractorTest {
         val entities = extractor.extract(doc)
         val typesFound = entities.map { it.type }.toSet()
 
-        assertThat(typesFound).containsExactlyElementsIn(EntityType.entries)
+        val expectedTextEntities = listOf(
+            EntityType.PHONE,
+            EntityType.EMAIL,
+            EntityType.URL,
+            EntityType.DATE_TIME,
+            EntityType.AMOUNT,
+            EntityType.UPI_ID,
+            EntityType.TXN_ID,
+            EntityType.PNR,
+            EntityType.TRACKING_ID,
+            EntityType.ORG,
+            EntityType.DEADLINE,
+        )
+        assertThat(typesFound).containsExactlyElementsIn(expectedTextEntities)
 
         val upi = entities.first { it.type == EntityType.UPI_ID }
         assertThat(upi.normalizedValue).isEqualTo("rahul@okaxis")

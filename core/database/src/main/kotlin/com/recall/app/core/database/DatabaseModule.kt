@@ -10,6 +10,7 @@ import com.recall.app.core.database.dao.MemoryClusterDao
 import com.recall.app.core.database.dao.ReminderDao
 import com.recall.app.core.database.dao.ScreenshotDao
 import com.recall.app.core.database.dao.SearchDao
+import com.recall.app.core.database.dao.VaultAndBatchDao
 import com.recall.app.core.model.SmartCategory
 import dagger.Module
 import dagger.Provides
@@ -30,6 +31,7 @@ object DatabaseModule {
             "recall.db",
         )
         // Never use fallbackToDestructiveMigration(); explicit Migrations required per DATABASE_SCHEMA.md.
+        .addMigrations(RecallMigrations.MIGRATION_1_2)
         .addCallback(
             object : RoomDatabase.Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {
@@ -69,4 +71,7 @@ object DatabaseModule {
 
     @Provides
     fun provideDuplicateDao(db: RecallDatabase): DuplicateDao = db.duplicateDao()
+
+    @Provides
+    fun provideVaultAndBatchDao(db: RecallDatabase): VaultAndBatchDao = db.vaultAndBatchDao()
 }

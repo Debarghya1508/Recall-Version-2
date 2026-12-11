@@ -12,6 +12,7 @@ import com.recall.app.core.database.entity.OcrDocumentEntity
 import com.recall.app.core.database.entity.ScreenshotEntity
 import com.recall.app.core.model.AppError
 import com.recall.app.core.model.AppResult
+import com.recall.app.core.model.BatchActionRepository
 import com.recall.app.core.model.CleanupResult
 import com.recall.app.core.model.CollectionRepository
 import com.recall.app.core.model.IndexingJobStatus
@@ -26,6 +27,7 @@ import com.recall.app.core.model.ScreenshotDetail
 import com.recall.app.core.model.ScreenshotRepository
 import com.recall.app.core.model.ScreenshotSummary
 import com.recall.app.core.model.SmartCategory
+import com.recall.app.core.model.VaultRepository
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -71,6 +73,7 @@ class ScreenshotRepositoryImpl @Inject constructor(
                 fileSizeBytes = row.fileSizeBytes,
                 ocrDocument = ocrDoc?.toModel(blocks),
                 entities = entityRows.map { it.toDomainModel() },
+                vaultEncryptedPath = row.vaultEncryptedPath,
             )
         }
     }
@@ -124,6 +127,13 @@ class ScreenshotRepositoryImpl @Inject constructor(
                     item.thumbnailPath?.let { path ->
                         File(path).delete()
                     }
+                    item.vaultEncryptedPath?.let { path ->
+                        val vf = File(path)
+                        if (vf.exists()) {
+                            freed += vf.length()
+                            vf.delete()
+                        }
+                    }
                 }
                 val deleted = screenshotDao.deleteByIds(ids)
                 AppResult.Success(CleanupResult(removedFromRecallCount = deleted, freedBytesEstimate = freed))
@@ -139,6 +149,7 @@ class ScreenshotRepositoryImpl @Inject constructor(
             duplicateDao.wipeAllTables()
             File(context.filesDir, SafeBitmapDecoder.MEDIA_DIR).deleteRecursively()
             File(context.filesDir, SafeBitmapDecoder.THUMBS_DIR).deleteRecursively()
+            File(context.filesDir, VaultRepositoryImpl.VAULT_DIR).deleteRecursively()
             File(context.filesDir, "demo_src").deleteRecursively()
             AppResult.Success(Unit)
         }.getOrElse { error ->
@@ -196,6 +207,9 @@ internal fun ScreenshotEntity.toSummary(categories: List<SmartCategory> = emptyL
         isSensitive = isSensitive,
         isDemo = isDemo,
         categories = categories,
+        visualTags = visualTags.split(',').mapNotNull { it.trim().takeIf(String::isNotEmpty) },
+        dominantColors = dominantColors.split(',').mapNotNull { it.trim().takeIf(String::isNotEmpty) },
+        isVaulted = isVaulted,
     )
 
 @Module
@@ -216,4 +230,12 @@ abstract class MediaModule {
     @Binds
     @Singleton
     abstract fun bindMediaAutoSyncManager(impl: MediaAutoSyncManagerImpl): MediaAutoSyncManager
+
+    @Binds
+    @Singleton
+    abstract fun bindVaultRepository(impl: VaultRepositoryImpl): VaultRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindBatchActionRepository(impl: BatchActionRepositoryImpl): BatchActionRepository
 }

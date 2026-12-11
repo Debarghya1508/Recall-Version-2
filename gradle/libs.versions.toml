@@ -26,6 +26,8 @@ androidxHilt = "1.3.0"
 # Media & On-Device AI
 coil3 = "3.3.0"
 mlkitTextRecognition = "16.0.1"
+mlkitImageLabeling = "17.0.9"
+mlkitBarcodeScanning = "17.3.0"
 litert = "1.4.2"
 
 # Quality & Testing
@@ -91,6 +93,8 @@ androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "b
 coil3-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil3" }
 mlkit-text-recognition = { module = "com.google.mlkit:text-recognition", version.ref = "mlkitTextRecognition" }
 mlkit-text-recognition-devanagari = { module = "com.google.mlkit:text-recognition-devanagari", version.ref = "mlkitTextRecognition" }
+mlkit-image-labeling = { module = "com.google.mlkit:image-labeling", version.ref = "mlkitImageLabeling" }
+mlkit-barcode-scanning = { module = "com.google.mlkit:barcode-scanning", version.ref = "mlkitBarcodeScanning" }
 litert = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
 litert-support = { module = "com.google.ai.edge.litert:litert-support", version.ref = "litert" }
 

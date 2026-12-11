@@ -12,6 +12,9 @@ data class ScreenshotSummary(
     val isSensitive: Boolean,
     val isDemo: Boolean,
     val categories: List<SmartCategory>,
+    val visualTags: List<String> = emptyList(),
+    val dominantColors: List<String> = emptyList(),
+    val isVaulted: Boolean = false,
 )
 
 data class ScreenshotDetail(
@@ -22,6 +25,7 @@ data class ScreenshotDetail(
     val fileSizeBytes: Long,
     val ocrDocument: OcrDocument?,
     val entities: List<ExtractedEntity>,
+    val vaultEncryptedPath: String? = null,
 )
 
 data class IndexingJobStatus(val screenshotId: String, val status: IndexingStatus, val failureReason: String?)
@@ -38,6 +42,25 @@ enum class MatchReasonType {
     CONTENT_DATE,
     CAPTURE_DATE,
     CATEGORY_MATCH,
+    VISUAL_OBJECT,
+    DOMINANT_COLOR,
+    QR_BARCODE,
+    FUZZY_MATCH,
+}
+
+enum class SearchMediaFilter {
+    ALL,
+    HAS_QR_BARCODE,
+    VAULTED_ONLY,
+    VISUAL_NO_TEXT,
+    FAVORITES_ONLY,
+}
+
+enum class SearchSortOrder {
+    RELEVANCE,
+    NEWEST,
+    OLDEST,
+    AMOUNT_DESC,
 }
 
 data class MatchReason(val type: MatchReasonType, val label: String)
@@ -47,6 +70,10 @@ data class SearchQuery(
     val categoryFilter: Set<String> = emptySet(),
     val includeSensitive: Boolean = false,
     val preferContentDate: Boolean? = null,
+    val mediaFilter: SearchMediaFilter = SearchMediaFilter.ALL,
+    val dateFromMs: Long? = null,
+    val dateToMs: Long? = null,
+    val sortBy: SearchSortOrder = SearchSortOrder.RELEVANCE,
     val limit: Int = 50,
 )
 

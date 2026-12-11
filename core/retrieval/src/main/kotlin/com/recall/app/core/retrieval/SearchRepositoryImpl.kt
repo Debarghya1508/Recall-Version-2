@@ -9,20 +9,27 @@ import com.recall.app.core.database.VectorBlobCodec
 import com.recall.app.core.database.dao.SearchBlockRow
 import com.recall.app.core.database.dao.SearchCandidateRow
 import com.recall.app.core.database.dao.SearchDao
+import com.recall.app.core.database.dao.VaultAndBatchDao
 import com.recall.app.core.database.entity.ExtractedEntityRow
 import com.recall.app.core.model.AppError
 import com.recall.app.core.model.AppResult
 import com.recall.app.core.model.AskRecallEngine
 import com.recall.app.core.model.DuplicateRepository
+import com.recall.app.core.model.EntityType
 import com.recall.app.core.model.IndexingStatus
+import com.recall.app.core.model.MatchReason
+import com.recall.app.core.model.MatchReasonType
 import com.recall.app.core.model.MediaStatus
 import com.recall.app.core.model.MemoryGraphRepository
 import com.recall.app.core.model.SearchEmptyReason
+import com.recall.app.core.model.SearchMediaFilter
 import com.recall.app.core.model.SearchQuery
 import com.recall.app.core.model.SearchRepository
 import com.recall.app.core.model.SearchResponse
 import com.recall.app.core.model.SearchResultItem
+import com.recall.app.core.model.SearchSortOrder
 import com.recall.app.core.model.SmartCategory
+import com.recall.app.core.model.SpendAnalyticsSummary
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -45,7 +52,64 @@ class SearchRepositoryImpl @Inject constructor(
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
+    private val vaultAndBatchDao: VaultAndBatchDao?,
 ) : SearchRepository {
+
+    constructor(
+        searchDao: SearchDao,
+        vectorIndex: InMemoryVectorIndex,
+        textEmbedder: TextEmbedder,
+        timeProvider: TimeProvider,
+        logger: RecallLogger,
+        ioDispatcher: CoroutineDispatcher,
+        defaultDispatcher: CoroutineDispatcher,
+    ) : this(
+        searchDao = searchDao,
+        vectorIndex = vectorIndex,
+        textEmbedder = textEmbedder,
+        timeProvider = timeProvider,
+        logger = logger,
+        ioDispatcher = ioDispatcher,
+        defaultDispatcher = defaultDispatcher,
+        vaultAndBatchDao = null,
+    )
+
+    override suspend fun findVisuallySimilar(
+        screenshotId: String,
+        includeSensitive: Boolean,
+        limit: Int,
+    ): AppResult<List<SearchResultItem>> = withContext(ioDispatcher) {
+        val dao = vaultAndBatchDao ?: return@withContext AppResult.Success(emptyList())
+        runCatching {
+            val signatures = dao.findVisualSignatures(includeSensitive)
+            val ranked = withContext(defaultDispatcher) {
+                VisualSimilarityScorer.rankSimilar(screenshotId, signatures, limit)
+            }
+            AppResult.Success(ranked)
+        }.getOrElse { error ->
+            logger.e(TAG, "Visual similarity search failed", error)
+            AppResult.Failure(AppError.Unexpected("Visual similarity lookup failed"))
+        }
+    }
+
+    override suspend fun computeSpendAnalytics(
+        includeSensitive: Boolean,
+        daysBack: Int,
+    ): AppResult<SpendAnalyticsSummary> = withContext(ioDispatcher) {
+        val dao = vaultAndBatchDao ?: return@withContext super.computeSpendAnalytics(includeSensitive, daysBack)
+        runCatching {
+            val nowMs = timeProvider.nowEpochMs()
+            val sinceMs = (nowMs - daysBack.toLong() * 86_400_000L).coerceAtLeast(0L)
+            val rows = dao.findAmountEntitiesForSpend(includeSensitive, sinceMs)
+            val summary = withContext(defaultDispatcher) {
+                SpendAnalyticsEngine.compute(rows, daysBack)
+            }
+            AppResult.Success(summary)
+        }.getOrElse { error ->
+            logger.e(TAG, "Spend analytics failed", error)
+            AppResult.Failure(AppError.Unexpected("Unable to compute spend analytics"))
+        }
+    }
 
     override suspend fun warmupVectorIndex(): AppResult<Unit> = withContext(ioDispatcher) {
         runCatching {
@@ -170,24 +234,82 @@ class SearchRepositoryImpl @Inject constructor(
             }
         }
 
-        if (query.categoryFilter.isNotEmpty()) {
-            val allowedByCat = searchDao.findIdsByCollectionIds(
-                collectionIds = query.categoryFilter.toList(),
-                includeSensitive = query.includeSensitive,
-                limit = MAX_CANDIDATE_POOL,
-            ).toSet()
-            return if (facets.normalizedQuery.isBlank()) {
-                allowedByCat
-            } else {
-                pool.intersect(allowedByCat)
-            }
+        // Typo recovery pool: when direct FTS + vector results are sparse, evaluate fuzzy lexical matches.
+        if (pool.size < 12 && facets.lexicalTerms.any { it.length >= 4 }) {
+            pool.addAll(searchDao.findRecentIndexedIds(query.includeSensitive, MAX_FUZZY_POOL))
         }
+
+        val constrainedIds = applyStructuredFilters(pool, facets, query)
+        if (constrainedIds != null) return constrainedIds
 
         if (facets.normalizedQuery.isBlank() && pool.isEmpty()) {
             pool.addAll(searchDao.findRecentIndexedIds(query.includeSensitive, query.limit))
         }
 
         return pool.take(MAX_CANDIDATE_POOL).toSet()
+    }
+
+    private suspend fun applyStructuredFilters(
+        pool: Set<String>,
+        facets: ParsedQueryFacets,
+        query: SearchQuery,
+    ): Set<String>? {
+        val hasCategory = query.categoryFilter.isNotEmpty()
+        val hasMediaFilter = query.mediaFilter != SearchMediaFilter.ALL
+        val hasDateRange = query.dateFromMs != null || query.dateToMs != null
+        if (!hasCategory && !hasMediaFilter && !hasDateRange) return null
+
+        var allowed: Set<String>? = null
+        if (hasCategory) {
+            allowed = searchDao.findIdsByCollectionIds(
+                collectionIds = query.categoryFilter.toList(),
+                includeSensitive = query.includeSensitive,
+                limit = MAX_CANDIDATE_POOL,
+            ).toSet()
+        }
+        val mediaAllowed = resolveMediaFilterIds(query)
+        if (mediaAllowed != null) {
+            allowed = allowed?.intersect(mediaAllowed) ?: mediaAllowed
+        }
+        if (hasDateRange) {
+            val from = query.dateFromMs ?: 0L
+            val to = query.dateToMs ?: Long.MAX_VALUE
+            val dateAllowed = vaultAndBatchDao?.findFilteredIds(
+                includeSensitive = query.includeSensitive,
+                favoritesOnly = false,
+                fromMs = from,
+                toMs = to,
+                limit = MAX_CANDIDATE_POOL,
+            )?.toSet() ?: searchDao.findIdsByDateWindow(from, to, query.includeSensitive, MAX_CANDIDATE_POOL).toSet()
+            allowed = allowed?.intersect(dateAllowed) ?: dateAllowed
+        }
+        val finalAllowed = allowed.orEmpty()
+        return if (facets.normalizedQuery.isBlank()) finalAllowed else pool.intersect(finalAllowed)
+    }
+
+    private suspend fun resolveMediaFilterIds(query: SearchQuery): Set<String>? {
+        val dao = vaultAndBatchDao ?: return null
+        return when (query.mediaFilter) {
+            SearchMediaFilter.ALL -> null
+            SearchMediaFilter.HAS_QR_BARCODE -> dao.findQrAndBarcodeIds(
+                query.includeSensitive,
+                MAX_CANDIDATE_POOL,
+            ).toSet()
+            SearchMediaFilter.VAULTED_ONLY -> {
+                if (query.includeSensitive) dao.findVaultedIds(MAX_CANDIDATE_POOL).toSet() else emptySet()
+            }
+            SearchMediaFilter.VISUAL_NO_TEXT -> dao.findVisualOnlyIds(
+                query.includeSensitive,
+                MAX_CANDIDATE_POOL,
+            ).toSet()
+            SearchMediaFilter.FAVORITES_ONLY -> dao.findFilteredIds(
+                includeSensitive = query.includeSensitive,
+                favoritesOnly = true,
+                fromMs = 0L,
+                toMs = Long.MAX_VALUE,
+                limit = MAX_CANDIDATE_POOL,
+            ).toSet()
+        }
     }
 
     private data class HydratedCandidates(
@@ -231,13 +353,49 @@ class SearchRepositoryImpl @Inject constructor(
             hasTextTerms = facets.lexicalTerms.isNotEmpty(),
             preferContentDate = query.preferContentDate,
             limit = query.limit,
-        )
+        ).ifEmpty {
+            if (facets.normalizedQuery.isBlank()) {
+                hydrated.rowsById.values
+                    .sortedByDescending { it.contentDateMs ?: it.capturedAtMs }
+                    .take(query.limit)
+                    .map { row ->
+                        HybridRanker.RankedCandidate(
+                            id = row.id,
+                            finalScore = 1.0,
+                            hasLexicalMatch = false,
+                            semanticScore = null,
+                            bestSemanticBlockId = null,
+                            evaluation = ConstraintMatcher.ConstraintEvaluation(),
+                        )
+                    }
+            } else {
+                emptyList()
+            }
+        }
 
-        val items = ranked.mapNotNull { hit -> buildResultItem(hit, hydrated, facets, query.preferContentDate) }
+        val unsortedItems = ranked.mapNotNull { hit -> buildResultItem(hit, hydrated, facets, query.preferContentDate) }
+        val items = sortItems(unsortedItems, hydrated, query.sortBy)
         return if (items.isEmpty()) {
             SearchResponse(emptyList(), SearchEmptyReason.LOW_CONFIDENCE)
         } else {
             SearchResponse(items, emptyReason = null)
+        }
+    }
+
+    private fun sortItems(
+        items: List<SearchResultItem>,
+        hydrated: HydratedCandidates,
+        sortBy: SearchSortOrder,
+    ): List<SearchResultItem> = when (sortBy) {
+        SearchSortOrder.RELEVANCE -> items
+        SearchSortOrder.NEWEST -> items.sortedByDescending { it.screenshot.contentDateMs ?: it.screenshot.capturedAtMs }
+        SearchSortOrder.OLDEST -> items.sortedBy { it.screenshot.contentDateMs ?: it.screenshot.capturedAtMs }
+        SearchSortOrder.AMOUNT_DESC -> items.sortedByDescending { item ->
+            hydrated.entitiesByShot[item.screenshot.id]
+                .orEmpty()
+                .filter { it.entityType == EntityType.AMOUNT.name }
+                .mapNotNull { it.numericValue }
+                .maxOrNull() ?: Double.MIN_VALUE
         }
     }
 
@@ -276,12 +434,14 @@ class SearchRepositoryImpl @Inject constructor(
             val labelText = hydrated.catsByShot[row.id].orEmpty()
                 .mapNotNull { categoryById[it]?.displayName }
                 .joinToString(" ")
+            val visualText = "${row.visualTags} ${row.dominantColors}".trim()
             LexicalScorer.LexicalDocument(
                 id = row.id,
                 bodyText = row.normalizedText,
                 topBlocksText = topText,
                 entityTokensText = entityText,
                 collectionLabelsText = labelText,
+                visualTokensText = visualText,
             )
         }
         return LexicalScorer.scoreAll(
@@ -303,17 +463,28 @@ class SearchRepositoryImpl @Inject constructor(
             blocks.firstOrNull { it.id == blkId }?.text
         } ?: blocks.firstOrNull()?.text
 
+        val visualTagsList = row.visualTags.split(',').mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+        val dominantColorsList = row.dominantColors.split(',').mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+        val visualFallback = buildVisualSummary(visualTagsList, dominantColorsList)
+
         val snippet = if (row.isSensitive) {
             null
         } else {
-            SnippetExtractor.extract(row.normalizedText, bestBlockText, facets)
+            SnippetExtractor.extract(row.normalizedText, bestBlockText, facets, visualFallback)
         }
         val categories = hydrated.catsByShot[hit.id].orEmpty().mapNotNull { categoryById[it] }
-        val reasons = ConstraintMatcher.buildReasons(
+        val baseReasons = ConstraintMatcher.buildReasons(
             eval = hit.evaluation,
             hasLexicalMatch = hit.hasLexicalMatch,
             semanticScore = hit.semanticScore,
             preferContentDate = preferContentDate,
+        )
+        val reasons = augmentVisualReasons(
+            baseReasons = baseReasons,
+            visualTags = visualTagsList,
+            dominantColors = dominantColorsList,
+            entities = hydrated.entitiesByShot[hit.id].orEmpty(),
+            facets = facets,
         )
 
         return SearchResultItem(
@@ -329,6 +500,9 @@ class SearchRepositoryImpl @Inject constructor(
                 isSensitive = row.isSensitive,
                 isDemo = row.isDemo,
                 categories = categories,
+                visualTags = visualTagsList,
+                dominantColors = dominantColorsList,
+                isVaulted = row.isVaulted,
             ),
             score = hit.finalScore,
             snippet = snippet,
@@ -336,9 +510,49 @@ class SearchRepositoryImpl @Inject constructor(
         )
     }
 
+    private fun buildVisualSummary(tags: List<String>, colors: List<String>): String? {
+        if (tags.isEmpty() && colors.isEmpty()) return null
+        return buildString {
+            if (tags.isNotEmpty()) append("Objects: ${tags.take(3).joinToString(", ")}")
+            if (colors.isNotEmpty()) {
+                if (isNotEmpty()) append(" • ")
+                append("Colors: ${colors.take(3).joinToString(", ")}")
+            }
+        }
+    }
+
+    private fun augmentVisualReasons(
+        baseReasons: List<MatchReason>,
+        visualTags: List<String>,
+        dominantColors: List<String>,
+        entities: List<ExtractedEntityRow>,
+        facets: ParsedQueryFacets,
+    ): List<MatchReason> {
+        val extras = mutableListOf<MatchReason>()
+        val termsLower = facets.lexicalTerms.map { it.lowercase() }.toSet()
+        val matchedObj = visualTags.firstOrNull { tag ->
+            tag.lowercase().split(' ').any { it in termsLower }
+        }
+        if (matchedObj != null) {
+            extras += MatchReason(MatchReasonType.VISUAL_OBJECT, "Object: $matchedObj")
+        }
+        val matchedColor = dominantColors.firstOrNull { it.lowercase() in termsLower }
+        if (matchedColor != null) {
+            extras += MatchReason(MatchReasonType.DOMINANT_COLOR, "Color: $matchedColor")
+        }
+        val qrTypes = setOf(EntityType.QR_CODE.name, EntityType.BARCODE.name, EntityType.WIFI_CONFIG.name)
+        val hasQr = entities.any { it.entityType in qrTypes }
+        val wantsQr = termsLower.any { it in setOf("qr", "barcode", "wifi") }
+        if (hasQr && wantsQr) {
+            extras += MatchReason(MatchReasonType.QR_BARCODE, "QR / Barcode")
+        }
+        return (extras + baseReasons).distinctBy { it.label }.take(4)
+    }
+
     private companion object {
         const val TAG = "HybridSearchEngine"
         const val MAX_BRANCH_CANDIDATES = 200
+        const val MAX_FUZZY_POOL = 250
         const val MAX_CANDIDATE_POOL = 400
         const val SQLITE_BIND_CHUNK_SIZE = 500
         val categoryById = SmartCategory.entries.associateBy { it.collectionId }

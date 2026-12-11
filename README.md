@@ -7,26 +7,26 @@ Recall is a privacy-first, commercial-grade Android productivity application dev
 
 ---
 
-## Core Capabilities (v1.0.0)
+## Core Capabilities (v1.1 Power Pack)
 
 - **Automatic All-Photos & Screenshot Ingestion:** Opt-in automatic MediaStore discovery across all photos (`DCIM/Camera`, `Pictures/Screenshots`, `Downloads`, messaging media — `All Photos` default or `Screenshots Only` scope) via `ContentObserver` + `WorkManager` `ContentUriTrigger` (`ADR-025`), paired with permissionless Android Photo Picker, Share Intent (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`), SHA-256 deduplication, and a bundled synthetic demo dataset.
-- **Offline OCR Intelligence:** On-device Latin & Devanagari text extraction with hierarchical bounding boxes (blocks, lines, elements) via bundled Google ML Kit Text Recognition v2 (`16.0.1`).
-- **Semantic Embeddings & Hybrid Retrieval:** Bundles `all-MiniLM-L6-v2-int8.tflite` + WordPiece `vocab.txt` on LiteRT `1.4.2`, fused with SQLite `@Fts4` lexical search, exact entity matching (PNR, UPI IDs, amounts, transaction IDs), temporal/category filters, RRF, and entity-aware reranking.
-- **Smart Collections:** Multi-label classification across 12 categories with confidence scores, custom collections, favorites, locked user overrides, and sensitive preview masking.
-- **Recall Lens:** Interactive bounding-box overlay with `CustomAccessibilityAction` TalkBack support, text selection, structured entity extraction (11 types), and user-confirmed smart actions.
+- **Offline OCR & Visual AI (`ADR-026`):** On-device Latin & Devanagari text extraction with bounding boxes (ML Kit Text Recognition v2 `16.0.1`), **offline object/scene labeling** (`image-labeling:17.0.9`), **QR/Barcode/Wi-Fi/UPI payload scanning** (`barcode-scanning:17.3.0`), and **dominant color palette extraction** so textless photos are searchable by object or color and matchable via **Find Visually Similar Photos**.
+- **Semantic Embeddings & Hybrid Retrieval (`ADR-026`):** Bundles `all-MiniLM-L6-v2-int8.tflite` + WordPiece `vocab.txt` on LiteRT `1.4.2`, fused with SQLite `@Fts4` lexical search (plus visual tokens), **bounded Damerau-Levenshtein typo tolerance**, exact entity matching (PNR, UPI IDs, amounts, transaction IDs, QR/Wi-Fi), scrollable **filter & sort chips** (`All Media`, `QR & Barcodes`, `Visual / Objects`, `Favorites`, `Amount ↓`), temporal/category filters, RRF, and entity-aware reranking.
+- **Smart Collections & Batch Selection UX:** Multi-label classification across 12 categories with confidence scores, custom collections, favorites, locked user overrides, sensitive preview masking, and Home long-press **Multi-Select Batch Action Bar** (`Star` / `Sensitive` / `Remove`).
+- **Recall Lens & AES-256-GCM Private Vault:** Interactive bounding-box overlay with `CustomAccessibilityAction` TalkBack support, text selection, structured entity extraction (incl. `QR_CODE`, `BARCODE`, `WIFI_CONFIG`), visual tags & color chips, **Find Similar** sheet, `"Share"` OCR text, user-confirmed smart actions, and optional **AES-256-GCM Private Vault** encryption backed by Android Keystore with RAM-only decryption and consent-gated `MediaStore.createDeleteRequest` original removal.
 - **Recall Remind:** Deadline extraction with user-confirmed reminders, inexact dual `AlarmManager` + `WorkManager` scheduling (zero `USE_EXACT_ALARM`), sensitive notification redaction, and reboot/timezone recovery.
-- **Ask Recall:** Offline extractive QA with highlighted OCR block citations and deterministic numeric safety gates.
-- **Connected Memories:** Cross-screenshot graph discovery grouping related receipts, bookings, and itineraries with accept/rename/edit/reject controls.
+- **Ask Recall & Offline Spend Insights:** Offline extractive QA with highlighted OCR block citations, deterministic numeric safety gates, and an offline **`SpendAnalyticsCard`** (`30d` / `90d` / `365d` totals, category chips, and monthly spend trends).
+- **Connected Memories & Home Screen Widget:** Cross-screenshot graph discovery grouping related receipts, bookings, and itineraries, plus a native **`RecallSearchWidgetProvider`** with direct deep-links into Search and Ask Recall.
 - **Recall Clean:** Exact SHA-256 + zero-mean 2D-DCT `pHash`/`dHash` near-duplicate detection with receipt-template guardrails and system-confirmed `MediaStore.createDeleteRequest` cleanup.
-- **Privacy & Security:** Zero `INTERNET`/`ACCESS_NETWORK_STATE`/`USE_EXACT_ALARM` permissions, opt-in `READ_MEDIA_IMAGES` / `READ_MEDIA_VISUAL_USER_SELECTED` with manual Photo Picker fallback, `allowBackup="false"`, `BiometricPrompt` app lock (`0s`/`60s`/`300s` grace), dynamic `FLAG_SECURE`, Keystore AES-GCM, PII-redacted logging, and full index wipe.
+- **Privacy & Security:** Zero `INTERNET`/`ACCESS_NETWORK_STATE`/`USE_EXACT_ALARM` permissions, opt-in `READ_MEDIA_IMAGES` / `READ_MEDIA_VISUAL_USER_SELECTED` with manual Photo Picker fallback, `allowBackup="false"`, `BiometricPrompt` app lock (`0s`/`60s`/`300s` grace), dynamic `FLAG_SECURE`, Keystore AES-GCM, PII-redacted logging, and full index + vault wipe.
 
 ---
 
 ## Project Status
 
-- **Current Milestone:** **v1.0.0 Release Candidate — Phases 0–14 Complete**
-- **Release Bundle:** R8-minified `app-release.aab` (`52.98 MB`, single `arm64-v8a` compressed payload `~30.48 MB`), all 64-bit native `.so` libraries verified at **16 KB (`0x4000`) ELF `PT_LOAD` alignment**.
-- **Automated Verification:** `95/95` JVM & Robolectric tests across 42 suites passing + `4/4` instrumentation tests on physical `OPPO CPH2737`; `ktlintCheck`, `detekt`, `lintDebug`, `assembleRelease`, and `bundleRelease` green. See [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md), [docs/PROGRESS.md](docs/PROGRESS.md), and [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) for device-gated checks (`ENV-001`, `ENV-002`).
+- **Current Milestone:** **v1.1 Power Pack — Complete & Verified**
+- **Release Bundle:** R8-minified `app-release.aab` (`81.73 MB`, single `arm64-v8a` compressed payload `~39.13 MB`), all **12** 64-bit native `.so` libraries verified at **16 KB (`0x4000`) ELF `PT_LOAD` alignment**.
+- **Automated Verification:** `101/101` JVM & Robolectric tests across `45` suites passing + `3/3` `:core:database` instrumentation tests (Room `v1 -> v2` 16-table SQLite migration) on API 36 emulator; `ktlintCheck`, `detekt`, `lintDebug`, `assembleRelease`, and `bundleRelease` green. See [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md), [docs/PROGRESS.md](docs/PROGRESS.md), and [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
 
 ---
 
@@ -58,5 +58,5 @@ See [keystore.properties.example](keystore.properties.example) for release uploa
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — Scale benchmarks (100–10,000 screenshots) & budgets
 - [docs/PLAY_STORE.md](docs/PLAY_STORE.md) & [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) — Play Console submission packet, ELF audit & Privacy Policy
 - [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) — Third-party library & ML model attributions
-- [docs/DECISIONS.md](docs/DECISIONS.md) — Architecture Decision Records (`ADR-001`–`ADR-025`)
+- [docs/DECISIONS.md](docs/DECISIONS.md) — Architecture Decision Records (`ADR-001`–`ADR-026`)
 - [docs/PROGRESS.md](docs/PROGRESS.md) & [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) — Live milestone status & remaining environment gates

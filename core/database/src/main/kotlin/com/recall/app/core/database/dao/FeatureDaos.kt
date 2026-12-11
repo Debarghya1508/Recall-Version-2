@@ -32,6 +32,59 @@ data class SearchCandidateRow(
     val isSensitive: Boolean,
     val isDemo: Boolean,
     val normalizedText: String,
+    val visualTags: String = "",
+    val dominantColors: String = "",
+    val isVaulted: Boolean = false,
+)
+
+data class VisualSignatureRow(
+    val id: String,
+    val thumbnailPath: String?,
+    val sourceUri: String?,
+    val mediaStatus: String,
+    val indexingStatus: String,
+    val capturedAtMs: Long,
+    val contentDateMs: Long?,
+    val isFavorite: Boolean,
+    val isSensitive: Boolean,
+    val isDemo: Boolean,
+    val visualTags: String,
+    val dominantColors: String,
+    val colorSignature: ByteArray?,
+    val dhash: Long?,
+    val phash: Long?,
+    val isVaulted: Boolean,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is VisualSignatureRow) return false
+        return id == other.id &&
+            visualTags == other.visualTags &&
+            dominantColors == other.dominantColors &&
+            isVaulted == other.isVaulted &&
+            (
+                (colorSignature == null && other.colorSignature == null) ||
+                    (
+                        colorSignature != null &&
+                            other.colorSignature != null &&
+                            colorSignature.contentEquals(other.colorSignature)
+                        )
+                )
+    }
+
+    override fun hashCode(): Int = id.hashCode() * 31 + (colorSignature?.contentHashCode() ?: 0)
+}
+
+data class SpendEntityRow(
+    val screenshotId: String,
+    val rawValue: String,
+    val normalizedValue: String,
+    val numericValue: Double,
+    val currency: String?,
+    val epochMs: Long?,
+    val capturedAtMs: Long,
+    val contentDateMs: Long?,
+    val categoryName: String?,
 )
 
 data class SearchBlockRow(val id: String, val screenshotId: String, val blockIndex: Int, val text: String)
@@ -316,7 +369,10 @@ interface SearchDao {
                s.is_favorite AS isFavorite,
                s.is_sensitive AS isSensitive,
                s.is_demo AS isDemo,
-               COALESCE(od.normalized_text, '') AS normalizedText
+               COALESCE(od.normalized_text, '') AS normalizedText,
+               s.visual_tags AS visualTags,
+               s.dominant_colors AS dominantColors,
+               s.is_vaulted AS isVaulted
         FROM screenshots s
         LEFT JOIN ocr_documents od ON od.screenshot_id = s.id
         WHERE s.id IN (:ids)
@@ -626,4 +682,118 @@ interface DuplicateDao {
         deleteCustomCollections()
         deleteAllScreenshotsCascade()
     }
+}
+
+@Dao
+interface VaultAndBatchDao {
+    @Query(
+        "UPDATE screenshots SET is_vaulted = 1, vault_encrypted_path = :vaultedPath, " +
+            "is_sensitive = 1 WHERE id = :id",
+    )
+    suspend fun markVaulted(id: String, vaultedPath: String)
+
+    @Query("UPDATE screenshots SET source_uri = NULL, private_media_path = NULL WHERE id = :id")
+    suspend fun clearPublicSourceLinks(id: String)
+
+    @Query("UPDATE screenshots SET is_favorite = :favorite WHERE id IN (:ids)")
+    suspend fun batchSetFavorite(ids: List<String>, favorite: Boolean): Int
+
+    @Query("UPDATE screenshots SET is_sensitive = :sensitive WHERE id IN (:ids)")
+    suspend fun batchSetSensitive(ids: List<String>, sensitive: Boolean): Int
+
+    @Query(
+        """
+        SELECT id, thumbnail_path AS thumbnailPath, source_uri AS sourceUri,
+               media_status AS mediaStatus, indexing_status AS indexingStatus,
+               captured_at_ms AS capturedAtMs, content_date_ms AS contentDateMs,
+               is_favorite AS isFavorite, is_sensitive AS isSensitive, is_demo AS isDemo,
+               visual_tags AS visualTags, dominant_colors AS dominantColors,
+               color_signature AS colorSignature, dhash, phash, is_vaulted AS isVaulted
+        FROM screenshots
+        WHERE indexing_status = 'INDEXED'
+          AND (:includeSensitive = 1 OR is_sensitive = 0)
+        """,
+    )
+    suspend fun findVisualSignatures(includeSensitive: Boolean): List<VisualSignatureRow>
+
+    @Query(
+        """
+        SELECT DISTINCT ee.screenshot_id
+        FROM extracted_entities ee
+        INNER JOIN screenshots s ON s.id = ee.screenshot_id
+        WHERE s.indexing_status = 'INDEXED'
+          AND (:includeSensitive = 1 OR s.is_sensitive = 0)
+          AND ee.entity_type IN ('QR_CODE', 'BARCODE', 'WIFI_CONFIG')
+        LIMIT :limit
+        """,
+    )
+    suspend fun findQrAndBarcodeIds(includeSensitive: Boolean, limit: Int): List<String>
+
+    @Query("SELECT id FROM screenshots WHERE indexing_status = 'INDEXED' AND is_vaulted = 1 LIMIT :limit")
+    suspend fun findVaultedIds(limit: Int): List<String>
+
+    @Query(
+        """
+        SELECT s.id
+        FROM screenshots s
+        LEFT JOIN ocr_documents od ON od.screenshot_id = s.id
+        WHERE s.indexing_status = 'INDEXED'
+          AND (:includeSensitive = 1 OR s.is_sensitive = 0)
+          AND COALESCE(od.word_count, 0) <= 2
+          AND (s.visual_tags != '' OR s.dominant_colors != '')
+        ORDER BY s.captured_at_ms DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun findVisualOnlyIds(includeSensitive: Boolean, limit: Int): List<String>
+
+    @Query(
+        """
+        SELECT ee.screenshot_id AS screenshotId,
+               ee.raw_value AS rawValue,
+               ee.normalized_value AS normalizedValue,
+               ee.numeric_value AS numericValue,
+               ee.currency AS currency,
+               ee.epoch_ms AS epochMs,
+               s.captured_at_ms AS capturedAtMs,
+               s.content_date_ms AS contentDateMs,
+               (
+                   SELECT c.name FROM screenshot_categories sc
+                   INNER JOIN collections c ON c.id = sc.collection_id
+                   WHERE sc.screenshot_id = s.id AND c.is_system = 1
+                   ORDER BY sc.confidence DESC
+                   LIMIT 1
+               ) AS categoryName
+        FROM extracted_entities ee
+        INNER JOIN screenshots s ON s.id = ee.screenshot_id
+        WHERE ee.entity_type = 'AMOUNT'
+          AND ee.numeric_value IS NOT NULL
+          AND ee.numeric_value > 0
+          AND s.indexing_status = 'INDEXED'
+          AND (:includeSensitive = 1 OR s.is_sensitive = 0)
+          AND COALESCE(s.content_date_ms, s.captured_at_ms) >= :sinceMs
+        ORDER BY COALESCE(s.content_date_ms, s.captured_at_ms) DESC
+        """,
+    )
+    suspend fun findAmountEntitiesForSpend(includeSensitive: Boolean, sinceMs: Long): List<SpendEntityRow>
+
+    @Query(
+        """
+        SELECT s.id
+        FROM screenshots s
+        WHERE s.indexing_status = 'INDEXED'
+          AND (:includeSensitive = 1 OR s.is_sensitive = 0)
+          AND (:favoritesOnly = 0 OR s.is_favorite = 1)
+          AND COALESCE(s.content_date_ms, s.captured_at_ms) BETWEEN :fromMs AND :toMs
+        ORDER BY COALESCE(s.content_date_ms, s.captured_at_ms) DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun findFilteredIds(
+        includeSensitive: Boolean,
+        favoritesOnly: Boolean,
+        fromMs: Long,
+        toMs: Long,
+        limit: Int,
+    ): List<String>
 }

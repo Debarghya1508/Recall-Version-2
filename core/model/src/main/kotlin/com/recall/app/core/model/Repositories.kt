@@ -22,6 +22,26 @@ interface SearchRepository {
     suspend fun search(query: SearchQuery): AppResult<SearchResponse>
 
     suspend fun warmupVectorIndex(): AppResult<Unit>
+
+    suspend fun findVisuallySimilar(
+        screenshotId: String,
+        includeSensitive: Boolean,
+        limit: Int = 12,
+    ): AppResult<List<SearchResultItem>> = AppResult.Success(emptyList())
+
+    suspend fun computeSpendAnalytics(
+        includeSensitive: Boolean,
+        daysBack: Int = 90,
+    ): AppResult<SpendAnalyticsSummary> = AppResult.Success(
+        SpendAnalyticsSummary(
+            windowDays = daysBack,
+            receiptCount = 0,
+            totalsByCurrency = emptyList(),
+            categoryBreakdown = emptyList(),
+            monthlyTrend = emptyList(),
+            topReceiptIds = emptyList(),
+        ),
+    )
 }
 
 interface AskRecallEngine {

@@ -42,7 +42,46 @@ data class ScreenshotEntity(
     @ColumnInfo(name = "is_demo") val isDemo: Boolean = false,
     @ColumnInfo(name = "ocr_version") val ocrVersion: Int = 0,
     @ColumnInfo(name = "embedding_model_version") val embeddingModelVersion: Int = 0,
-)
+    @ColumnInfo(name = "visual_tags", defaultValue = "") val visualTags: String = "",
+    @ColumnInfo(name = "dominant_colors", defaultValue = "") val dominantColors: String = "",
+    @ColumnInfo(name = "color_signature", typeAffinity = ColumnInfo.BLOB) val colorSignature: ByteArray? = null,
+    @ColumnInfo(name = "is_vaulted", defaultValue = "0") val isVaulted: Boolean = false,
+    @ColumnInfo(name = "vault_encrypted_path") val vaultEncryptedPath: String? = null,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        val o = other as? ScreenshotEntity ?: return false
+        return matchesPrimaryFields(o) && matchesVisualAndVaultFields(o)
+    }
+
+    private fun matchesPrimaryFields(o: ScreenshotEntity): Boolean = listOf(
+        id, sha256, sourceType, sourceUri, privateMediaPath, thumbnailPath, mediaStatus,
+        indexingStatus, failureReason, width, height, fileSizeBytes, capturedAtMs, contentDateMs,
+        importedAtMs, dhash, phash, isFavorite, isSensitive, isDemo, ocrVersion, embeddingModelVersion,
+    ) == listOf(
+        o.id, o.sha256, o.sourceType, o.sourceUri, o.privateMediaPath, o.thumbnailPath, o.mediaStatus,
+        o.indexingStatus, o.failureReason, o.width, o.height, o.fileSizeBytes, o.capturedAtMs, o.contentDateMs,
+        o.importedAtMs, o.dhash, o.phash, o.isFavorite, o.isSensitive, o.isDemo, o.ocrVersion, o.embeddingModelVersion,
+    )
+
+    private fun matchesVisualAndVaultFields(o: ScreenshotEntity): Boolean {
+        val metaMatches = visualTags == o.visualTags &&
+            dominantColors == o.dominantColors &&
+            isVaulted == o.isVaulted &&
+            vaultEncryptedPath == o.vaultEncryptedPath
+        val sigMatches = colorSignature?.let { cur -> o.colorSignature?.contentEquals(cur) ?: false }
+            ?: (o.colorSignature == null)
+        return metaMatches && sigMatches
+    }
+
+    override fun hashCode(): Int {
+        var result = id.hashCode()
+        result = 31 * result + sha256.hashCode()
+        result = 31 * result + isVaulted.hashCode()
+        result = 31 * result + (colorSignature?.contentHashCode() ?: 0)
+        return result
+    }
+}
 
 @Entity(
     tableName = "ocr_documents",
@@ -97,4 +136,5 @@ data class ScreenshotFtsEntity(
     @ColumnInfo(name = "normalized_text") val normalizedText: String,
     @ColumnInfo(name = "entity_tokens") val entityTokens: String,
     @ColumnInfo(name = "collection_labels") val collectionLabels: String,
+    @ColumnInfo(name = "visual_tokens") val visualTokens: String = "",
 )

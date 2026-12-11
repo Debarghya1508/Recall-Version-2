@@ -47,6 +47,11 @@ screenshots (1) ──── (1) ocr_documents (1) ──── (*) ocr_blocks
 | `is_demo` | `INTEGER NOT NULL` | Default `0` |
 | `ocr_version` | `INTEGER NOT NULL` | Default `0` |
 | `embedding_model_version` | `INTEGER NOT NULL` | Default `0` |
+| `visual_tags` | `TEXT NOT NULL` | Comma-separated ML Kit Image Labeling tags (v2) |
+| `dominant_colors` | `TEXT NOT NULL` | Comma-separated HSV color labels (`Blue, White`, v2) |
+| `color_signature` | `INTEGER NOT NULL` | Packed 64-bit sampled palette signature for visual similarity (v2) |
+| `is_vaulted` | `INTEGER NOT NULL` | Default `0` (`1` when AES-256-GCM copy is stored in app Vault, v2) |
+| `vault_encrypted_path` | `TEXT` | Relative path inside `filesDir/vault/` when vaulted (v2) |
 
 ### 2.2 `ocr_documents` & `ocr_blocks`
 - **`ocr_documents`:** `screenshot_id` (PK, FK -> `screenshots.id` `CASCADE`), `raw_text`, `normalized_text`, `detected_scripts` (CSV: `LATIN,DEVANAGARI`), `word_count`, `ocr_engine_version`, `processed_at_ms`.
@@ -54,7 +59,7 @@ screenshots (1) ──── (1) ocr_documents (1) ──── (*) ocr_blocks
 
 ### 2.3 `screenshot_fts` (`@Fts4`)
 - `@Fts4(tokenizer = FtsOptions.TOKENIZER_UNICODE61)` (supported across API 26+ without bundled SQLite).
-- Indexed columns: `screenshot_id` (unindexed/stored), `normalized_text`, `entity_tokens`, `collection_labels`.
+- Indexed columns: `screenshot_id` (unindexed/stored), `normalized_text`, `entity_tokens`, `collection_labels`, `visual_tokens` (v2).
 - Kept strictly synchronized inside the same `@Transaction` as `ocr_documents` and `extracted_entities`.
 
 ### 2.4 `embeddings` (Unified Screenshot & Chunk Vectors)
@@ -62,7 +67,7 @@ screenshots (1) ──── (1) ocr_documents (1) ──── (*) ocr_blocks
 | :--- | :--- | :--- |
 | `id` | `TEXT PK` | UUID |
 | `screenshot_id` | `TEXT NOT NULL` | FK -> `screenshots.id` `CASCADE` (Indexed) |
-| `chunk_index` | `INTEGER NOT NULL` | `-1` = screenshot-level summary vector; `0..N` = block chunks |
+| `chunk_index` | `INTEGER NOT NULL` | `-1` = screenshot summary; `-2` = visual object/color context; `0..N` = block chunks |
 | `block_id` | `TEXT` | Nullable reference to source `ocr_blocks.id` |
 | `model_id` | `TEXT NOT NULL` | e.g., `minilm-l6-v2-int8` or `use-lite` |
 | `model_version` | `INTEGER NOT NULL` | Indexed for incremental re-embedding |
@@ -72,7 +77,7 @@ screenshots (1) ──── (1) ocr_documents (1) ──── (*) ocr_blocks
 | `vector_blob` | `BLOB NOT NULL` | Packed little-endian `ByteArray` |
 
 ### 2.5 `extracted_entities`
-- `id` (`TEXT PK`), `screenshot_id` (FK `CASCADE`, indexed), `block_id` (nullable), `entity_type` (Indexed: `PHONE`, `EMAIL`, `URL`, `DATE_TIME`, `AMOUNT`, `UPI_ID`, `TXN_ID`, `PNR`, `TRACKING_ID`, `ORG`, `DEADLINE`), `raw_value`, `normalized_value` (Indexed for exact lookup), `numeric_value` (`REAL` nullable for range queries like `"under 1000"`), `currency` (`TEXT` nullable), `epoch_ms` (`INTEGER` nullable), `confidence` (`TEXT`: `HIGH`, `MEDIUM`, `LOW`), `left_norm`, `top_norm`, `right_norm`, `bottom_norm`.
+- `id` (`TEXT PK`), `screenshot_id` (FK `CASCADE`, indexed), `block_id` (nullable), `entity_type` (Indexed: `PHONE`, `EMAIL`, `URL`, `DATE_TIME`, `AMOUNT`, `UPI_ID`, `TXN_ID`, `PNR`, `TRACKING_ID`, `ORG`, `DEADLINE`, `QR_CODE`, `BARCODE`, `WIFI_CONFIG`), `raw_value`, `normalized_value` (Indexed for exact lookup), `numeric_value` (`REAL` nullable for range queries like `"under 1000"`), `currency` (`TEXT` nullable), `epoch_ms` (`INTEGER` nullable), `confidence` (`TEXT`: `HIGH`, `MEDIUM`, `LOW`), `left_norm`, `top_norm`, `right_norm`, `bottom_norm`.
 - **Sensitive Protection:** When `screenshots.is_sensitive == 1`, `raw_value` / sensitive payload can be optionally Keystore-encrypted or excluded from non-authenticated queries at DAO boundary (`WHERE s.is_sensitive = 0 OR :includeSensitive = 1`).
 
 ### 2.6 `collections` & `screenshot_categories`
@@ -100,5 +105,5 @@ screenshots (1) ──── (1) ocr_documents (1) ──── (*) ocr_blocks
 ## 3. Migration & Integrity Strategy
 
 1. **Exported Schemas:** Enable `ksp { arg("room.schemaLocation", "$projectDir/schemas") }` in `:core:database` and commit every version JSON to Git.
-2. **Explicit Migrations Only:** `fallbackToDestructiveMigration()` is **strictly prohibited** in release builds. Every schema increment ships an explicit `Migration(from, to)` tested with Room `MigrationTestHelper` in instrumentation tests.
+2. **Explicit Migrations Only:** `fallbackToDestructiveMigration()` is **strictly prohibited** in release builds. Every schema increment ships an explicit `Migration(from, to)` tested with Room `MigrationTestHelper` in instrumentation tests (`RecallDatabase` is currently at **`version = 2`**, with `MIGRATION_1_2` in `RecallMigrations.kt` adding v2 visual/vault columns and rebuilding `screenshot_fts` with `visual_tokens`).
 3. **Consistency Repair:** On app startup (off main thread), a lightweight integrity check ensures any `PROCESSING` rows interrupted by force-stop are reset to `QUEUED` and re-enqueued into WorkManager, and `InMemoryVectorIndex` loads strictly `INDEXED` rows.

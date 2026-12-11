@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Recall</string>
+    <string name="widget_title">Recall • Offline Visual Memory</string>
+    <string name="widget_search_prompt">Search receipts, tickets, QR &amp; photos…</string>
+    <string name="widget_ask_label">Ask</string>
+    <string name="widget_description">Quick privacy-safe shortcut to search indexed photos or ask Recall offline.</string>
 </resources>

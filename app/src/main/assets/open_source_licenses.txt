@@ -1,10 +1,10 @@
-RECALL — OPEN-SOURCE SOFTWARE & ON-DEVICE MODEL NOTICES (v1.0.0)
+RECALL — OPEN-SOURCE SOFTWARE & ON-DEVICE MODEL NOTICES (v1.1.0)
 Generated from resolved :app releaseRuntimeClasspath artifacts and bundled model manifests.
 
 1. BUNDLED ON-DEVICE AI MODELS
 - Sentence-Transformers all-MiniLM-L6-v2 (INT8 quantized, litert asset) — Apache License 2.0
 - WordPiece Vocabulary (vocab.txt, all-MiniLM-L6-v2) — Apache License 2.0
-- Google ML Kit Text Recognition v2 (Latin & Devanagari bundled models) — Google ML Kit Terms of Service (https://developers.google.com/ml-kit/terms)
+- Google ML Kit Text Recognition v2 (Latin & Devanagari), Image Labeling & Barcode/QR Scanning bundled models — Google ML Kit Terms of Service (https://developers.google.com/ml-kit/terms)
 
 2. RESOLVED ANDROID & KOTLIN RUNTIME LIBRARIES (Apache License 2.0 unless noted)
 - Kotlin Standard Library & Coroutines & Serialization:
@@ -58,10 +58,13 @@ Generated from resolved :app releaseRuntimeClasspath artifacts and bundled model
 - Google ML Kit & Transitive Play Services Recognition Components:
   * com.google.mlkit:text-recognition:16.0.1
   * com.google.mlkit:text-recognition-devanagari:16.0.1
+  * com.google.mlkit:image-labeling:17.0.9 / image-labeling-common:18.1.0 / image-labeling-default-common:17.0.0
+  * com.google.mlkit:barcode-scanning:17.3.0 / barcode-scanning-common:17.0.0 / vision-internal-vkp:18.2.3
   * com.google.mlkit:text-recognition-bundled-common:17.0.0
   * com.google.mlkit:common:18.11.0 / vision-common:17.3.0 / vision-interfaces:16.3.0
   * com.google.android.gms:play-services-mlkit-text-recognition:19.0.1
   * com.google.android.gms:play-services-mlkit-text-recognition-devanagari:16.0.1
+  * com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.1
   * com.google.android.gms:play-services-base:18.5.0 / basement:18.4.0 / tasks:18.2.0
   * com.google.android.odml:image:1.0.0-beta1
   * Transitive ML Kit metadata helpers (offline inert; zero INTERNET permission in APK):

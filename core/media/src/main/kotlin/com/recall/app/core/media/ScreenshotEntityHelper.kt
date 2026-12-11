@@ -22,8 +22,9 @@ class ScreenshotEntityHelper @Inject constructor(private val entityExtractor: En
         val ftsEntityTokens: String,
     )
 
-    fun extractAndPrepare(document: OcrDocument): EntityArtifacts {
-        val domainEntities = entityExtractor.extract(document)
+    fun extractAndPrepare(document: OcrDocument, extraEntities: List<ExtractedEntity> = emptyList()): EntityArtifacts {
+        val domainEntities = (extraEntities + entityExtractor.extract(document))
+            .distinctBy { it.id }
         val rows = domainEntities.map { it.toEntityRow() }
         val contentDateMs = domainEntities
             .filter { it.epochMs != null && (it.type == EntityType.DEADLINE || it.type == EntityType.DATE_TIME) }

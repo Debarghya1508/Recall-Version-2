@@ -1,5 +1,6 @@
 package com.recall.app.feature.lens
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -7,6 +8,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,20 +25,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.EnhancedEncryption
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -41,6 +51,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -67,10 +78,12 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.recall.app.core.model.ExtractedEntity
 import com.recall.app.core.model.ScreenshotDetail
+import com.recall.app.core.model.SearchResultItem
 import com.recall.app.core.ui.components.ConfidenceBadge
 import com.recall.app.core.ui.components.RecallEmptyState
 import com.recall.app.core.ui.components.RecallLensOverlay
 import com.recall.app.core.ui.components.RecallTopBar
+import com.recall.app.core.ui.components.ScreenshotThumbnailBox
 import com.recall.app.core.ui.theme.RecallSpacing
 import com.recall.app.core.ui.theme.RecallThemeTokens
 import kotlinx.coroutines.launch
@@ -82,6 +95,7 @@ fun ScreenshotDetailLensScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     focusBlockId: String? = null,
+    onOpenScreenshot: (String) -> Unit = {},
     viewModel: LensViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -91,8 +105,25 @@ fun ScreenshotDetailLensScreen(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val tabs = listOf("OCR Text", "Entities (${state.detail?.entities?.size ?: 0})", "Details")
 
+    val galleryDeleteLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            viewModel.onGalleryCopyDeleted()
+        } else {
+            viewModel.dismissGalleryDeletePrompt()
+        }
+    }
+
     LaunchedEffect(screenshotId, focusBlockId) {
         viewModel.initialize(screenshotId, focusBlockId)
+    }
+
+    LaunchedEffect(state.statusMessage) {
+        state.statusMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.consumeStatusMessage()
+        }
     }
 
     val copyWithFeedback: (String) -> Unit = { text ->
@@ -108,6 +139,7 @@ fun ScreenshotDetailLensScreen(
                 isFavorite = state.detail?.summary?.isFavorite == true,
                 lensOverlayEnabled = state.lensOverlayEnabled,
                 onBack = onBack,
+                onFindSimilar = viewModel::findVisuallySimilar,
                 onToggleFavorite = viewModel::toggleFavorite,
                 onToggleOverlay = viewModel::toggleLensOverlay,
             )
@@ -133,7 +165,10 @@ fun ScreenshotDetailLensScreen(
                     )
                 } else {
                     RecallLensOverlay(
-                        imageModel = item.privateMediaPath ?: item.summary.sourceUri ?: item.summary.thumbnailPath,
+                        imageModel = state.vaultedImageBytes
+                            ?: item.privateMediaPath
+                            ?: item.summary.sourceUri
+                            ?: item.summary.thumbnailPath,
                         imageWidth = item.width,
                         imageHeight = item.height,
                         blocks = item.ocrDocument?.blocks.orEmpty(),
@@ -157,9 +192,91 @@ fun ScreenshotDetailLensScreen(
                 detail = state.detail,
                 selectedTab = selectedTab,
                 tabs = tabs,
+                vaultBusy = state.vaultBusy,
                 onSelectTab = { selectedTab = it },
                 onCopyText = copyWithFeedback,
+                onShareText = { text ->
+                    dispatchExternalAction(
+                        context = context,
+                        action = SmartActionItem(SmartActionKind.SHARE, "Share OCR", text, false),
+                        onStatus = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                    )
+                },
+                onMoveToVault = viewModel::moveToPrivateVault,
+                onFindSimilar = viewModel::findVisuallySimilar,
                 onSelectEntity = viewModel::openEntityActions,
+            )
+        }
+    }
+
+    LensDialogsAndSheets(
+        state = state,
+        viewModel = viewModel,
+        context = context,
+        copyWithFeedback = copyWithFeedback,
+        onOpenScreenshot = onOpenScreenshot,
+        onLaunchGalleryDelete = { sender ->
+            galleryDeleteLauncher.launch(IntentSenderRequest.Builder(sender).build())
+        },
+        onShowSnackbar = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LensDialogsAndSheets(
+    state: LensUiState,
+    viewModel: LensViewModel,
+    context: Context,
+    copyWithFeedback: (String) -> Unit,
+    onOpenScreenshot: (String) -> Unit,
+    onLaunchGalleryDelete: (android.content.IntentSender) -> Unit,
+    onShowSnackbar: (String) -> Unit,
+) {
+    if (state.similarSheetVisible) {
+        ModalBottomSheet(onDismissRequest = viewModel::dismissSimilarSheet) {
+            SimilarPhotosSheetContent(
+                loading = state.similarLoading,
+                items = state.similarItems,
+                onOpenItem = { targetId ->
+                    viewModel.dismissSimilarSheet()
+                    onOpenScreenshot(targetId)
+                },
+            )
+        }
+    }
+
+    state.pendingGalleryDeleteUri?.let { uriString ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            AlertDialog(
+                onDismissRequest = viewModel::dismissGalleryDeletePrompt,
+                title = { Text("Remove Gallery Original?") },
+                text = {
+                    Text(
+                        "Recall encrypted this photo into AES-256-GCM Private Vault. " +
+                            "Do you want Android to delete the original unencrypted copy from your Gallery?",
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                val sender = MediaStore.createDeleteRequest(
+                                    context.contentResolver,
+                                    listOf(Uri.parse(uriString)),
+                                ).intentSender
+                                onLaunchGalleryDelete(sender)
+                            }.onFailure {
+                                viewModel.dismissGalleryDeletePrompt()
+                            }
+                        },
+                    ) {
+                        Text("Delete Gallery Copy")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = viewModel::dismissGalleryDeletePrompt) { Text("Keep Both") }
+                },
             )
         }
     }
@@ -200,11 +317,9 @@ fun ScreenshotDetailLensScreen(
                     onClick = {
                         if (action.kind == SmartActionKind.CREATE_REMINDER && entityForReminder != null) {
                             viewModel.confirmEntityReminder(entityForReminder)
-                            scope.launch { snackbarHostState.showSnackbar("Reminder scheduled") }
+                            onShowSnackbar("Reminder scheduled")
                         } else {
-                            dispatchExternalAction(context, action) { msg ->
-                                scope.launch { snackbarHostState.showSnackbar(msg) }
-                            }
+                            dispatchExternalAction(context, action, onShowSnackbar)
                         }
                         viewModel.dismissEntityActions()
                     },
@@ -224,6 +339,7 @@ private fun LensTopBar(
     isFavorite: Boolean,
     lensOverlayEnabled: Boolean,
     onBack: () -> Unit,
+    onFindSimilar: () -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleOverlay: () -> Unit,
 ) {
@@ -231,6 +347,12 @@ private fun LensTopBar(
         title = "Recall Lens",
         onNavigateBack = onBack,
         actions = {
+            IconButton(onClick = onFindSimilar) {
+                Icon(
+                    imageVector = Icons.Default.AutoAwesome,
+                    contentDescription = "Find visually similar photos",
+                )
+            }
             IconButton(onClick = onToggleFavorite) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
@@ -286,8 +408,12 @@ private fun LensBottomPanel(
     detail: ScreenshotDetail?,
     selectedTab: Int,
     tabs: List<String>,
+    vaultBusy: Boolean,
     onSelectTab: (Int) -> Unit,
     onCopyText: (String) -> Unit,
+    onShareText: (String) -> Unit,
+    onMoveToVault: () -> Unit,
+    onFindSimilar: () -> Unit,
     onSelectEntity: (ExtractedEntity) -> Unit,
 ) {
     Surface(
@@ -316,13 +442,18 @@ private fun LensBottomPanel(
                     .padding(RecallSpacing.sm),
             ) {
                 when (selectedTab) {
-                    0 -> OcrTabContent(detail = detail, onCopyText = onCopyText)
+                    0 -> OcrTabContent(detail = detail, onCopyText = onCopyText, onShareText = onShareText)
                     1 -> EntitiesTabContent(
                         entities = detail?.entities.orEmpty(),
                         onCopyText = onCopyText,
                         onSelectEntity = onSelectEntity,
                     )
-                    else -> DetailsTabContent(detail = detail)
+                    else -> DetailsTabContent(
+                        detail = detail,
+                        vaultBusy = vaultBusy,
+                        onMoveToVault = onMoveToVault,
+                        onFindSimilar = onFindSimilar,
+                    )
                 }
             }
         }
@@ -330,11 +461,15 @@ private fun LensBottomPanel(
 }
 
 @Composable
-private fun OcrTabContent(detail: ScreenshotDetail?, onCopyText: (String) -> Unit) {
+private fun OcrTabContent(detail: ScreenshotDetail?, onCopyText: (String) -> Unit, onShareText: (String) -> Unit) {
     val ocr = detail?.ocrDocument
     if (ocr == null || ocr.rawText.isBlank()) {
+        val visualText = listOfNotNull(
+            detail?.summary?.visualTags?.takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { "Objects: $it" },
+            detail?.summary?.dominantColors?.takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { "Colors: $it" },
+        ).joinToString(" • ")
         Text(
-            text = "No OCR text extracted yet.",
+            text = visualText.ifBlank { "No OCR text detected in this photo." },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -343,6 +478,11 @@ private fun OcrTabContent(detail: ScreenshotDetail?, onCopyText: (String) -> Uni
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
         ) {
+            TextButton(onClick = { onShareText(ocr.rawText) }) {
+                Icon(Icons.Default.Share, contentDescription = null)
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Share")
+            }
             TextButton(onClick = { onCopyText(ocr.rawText) }) {
                 Icon(Icons.Default.ContentCopy, contentDescription = null)
                 Spacer(modifier = Modifier.width(4.dp))
@@ -422,7 +562,12 @@ private fun EntitiesTabContent(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DetailsTabContent(detail: ScreenshotDetail?) {
+private fun DetailsTabContent(
+    detail: ScreenshotDetail?,
+    vaultBusy: Boolean,
+    onMoveToVault: () -> Unit,
+    onFindSimilar: () -> Unit,
+) {
     if (detail == null) return
     Column(verticalArrangement = Arrangement.spacedBy(RecallSpacing.sm)) {
         Text(
@@ -435,6 +580,19 @@ private fun DetailsTabContent(detail: ScreenshotDetail?) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (detail.summary.visualTags.isNotEmpty() || detail.summary.dominantColors.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(RecallSpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(RecallSpacing.xs),
+            ) {
+                detail.summary.visualTags.forEach { tag ->
+                    AssistChip(onClick = {}, label = { Text(tag) })
+                }
+                detail.summary.dominantColors.forEach { color ->
+                    AssistChip(onClick = {}, label = { Text("Color: $color") })
+                }
+            }
+        }
         if (detail.summary.categories.isNotEmpty()) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(RecallSpacing.xs),
@@ -445,6 +603,85 @@ private fun DetailsTabContent(detail: ScreenshotDetail?) {
                 }
             }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(RecallSpacing.sm)) {
+            OutlinedButton(onClick = onFindSimilar) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Find Similar")
+            }
+            if (detail.summary.isVaulted) {
+                AssistChip(
+                    onClick = {},
+                    leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                    label = { Text("AES-GCM Vaulted") },
+                )
+            } else {
+                OutlinedButton(onClick = onMoveToVault, enabled = !vaultBusy) {
+                    Icon(Icons.Default.EnhancedEncryption, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (vaultBusy) "Encrypting…" else "Move to Vault")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SimilarPhotosSheetContent(loading: Boolean, items: List<SearchResultItem>, onOpenItem: (String) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = RecallSpacing.lg, vertical = RecallSpacing.md),
+        verticalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
+    ) {
+        Text(text = "Visually Similar Photos", style = MaterialTheme.typography.titleMedium)
+        when {
+            loading -> {
+                Row(
+                    modifier = Modifier.padding(vertical = RecallSpacing.md),
+                    horizontalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                    Text("Analyzing color layout & perceptual similarity…")
+                }
+            }
+            items.isEmpty() -> {
+                Text(
+                    text = "No strongly similar photos found in your library yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            else -> {
+                Column(verticalArrangement = Arrangement.spacedBy(RecallSpacing.xs)) {
+                    items.take(8).forEach { item ->
+                        ListItem(
+                            leadingContent = {
+                                ScreenshotThumbnailBox(
+                                    screenshot = item.screenshot,
+                                    modifier = Modifier.size(56.dp),
+                                )
+                            },
+                            headlineContent = {
+                                Text(
+                                    text = item.snippet ?: "Visual Match (${(item.score * 100).toInt()}%)",
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            supportingContent = {
+                                Text(item.reasons.joinToString(" • ") { it.label })
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenItem(item.screenshot.id) },
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(RecallSpacing.lg))
     }
 }
 

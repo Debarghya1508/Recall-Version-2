@@ -25,6 +25,8 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -47,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.recall.app.core.model.QaEvidence
 import com.recall.app.core.model.QaResponse
 import com.recall.app.core.model.SearchResultItem
+import com.recall.app.core.model.SpendAnalyticsSummary
 import com.recall.app.core.ui.components.ConfidenceBadge
 import com.recall.app.core.ui.components.RecallEmptyState
 import com.recall.app.core.ui.components.RecallTopBar
@@ -132,6 +135,20 @@ fun AskRecallScreen(
 
             val response = state.response
             val asked = state.submittedQuestion
+            val analytics = state.spendAnalytics
+            val showAnalytics = asked == null && !state.isSearching && (analytics?.receiptCount ?: 0) > 0
+            if (showAnalytics && analytics != null) {
+                item {
+                    SpendAnalyticsCard(
+                        summary = analytics,
+                        selectedWindowDays = state.spendWindowDays,
+                        onSelectWindowDays = viewModel::loadSpendAnalytics,
+                        onAskCategory = { categoryName ->
+                            viewModel.submitQuestion("How much did I spend on $categoryName?")
+                        },
+                    )
+                }
+            }
             if (asked == null && !state.isSearching) {
                 item {
                     RecallEmptyState(
@@ -339,5 +356,108 @@ private fun QaEvidenceCard(
                 tint = MaterialTheme.colorScheme.primary,
             )
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SpendAnalyticsCard(
+    summary: SpendAnalyticsSummary,
+    selectedWindowDays: Int,
+    onSelectWindowDays: (Int) -> Unit,
+    onAskCategory: (String) -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(RecallSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Offline Spend Insights",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = "${summary.receiptCount} receipts",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(RecallSpacing.xs)) {
+                listOf(30, 90, 365).forEach { days ->
+                    FilterChip(
+                        selected = selectedWindowDays == days,
+                        onClick = { onSelectWindowDays(days) },
+                        label = { Text("${days}d") },
+                    )
+                }
+            }
+            summary.totalsByCurrency.forEach { total ->
+                Text(
+                    text = "${formatSpendTotal(total.currency, total.totalAmount)} (${total.transactionCount} txns)",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (summary.categoryBreakdown.isNotEmpty()) {
+                HorizontalDivider()
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(RecallSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(RecallSpacing.xs),
+                ) {
+                    summary.categoryBreakdown.take(4).forEach { cat ->
+                        AssistChip(
+                            onClick = { onAskCategory(cat.categoryName) },
+                            label = {
+                                Text("${cat.categoryName}: ${formatSpendTotal(cat.currency, cat.totalAmount)}")
+                            },
+                        )
+                    }
+                }
+            }
+            if (summary.monthlyTrend.isNotEmpty()) {
+                summary.monthlyTrend.take(3).forEach { bucket ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = bucket.monthLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "${formatSpendTotal(bucket.currency, bucket.totalAmount)} (${bucket.itemCount})",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatSpendTotal(currency: String, amount: Double): String {
+    val symbol = when (currency.uppercase(java.util.Locale.ROOT)) {
+        "INR" -> "₹"
+        "USD" -> "$"
+        "EUR" -> "€"
+        else -> "$currency "
+    }
+    return if (amount == amount.toLong().toDouble()) {
+        "$symbol${String.format(java.util.Locale.US, "%,d", amount.toLong())}"
+    } else {
+        "$symbol${String.format(java.util.Locale.US, "%,.2f", amount)}"
     }
 }

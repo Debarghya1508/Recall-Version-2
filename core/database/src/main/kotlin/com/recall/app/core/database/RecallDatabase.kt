@@ -8,6 +8,7 @@ import com.recall.app.core.database.dao.MemoryClusterDao
 import com.recall.app.core.database.dao.ReminderDao
 import com.recall.app.core.database.dao.ScreenshotDao
 import com.recall.app.core.database.dao.SearchDao
+import com.recall.app.core.database.dao.VaultAndBatchDao
 import com.recall.app.core.database.entity.CollectionEntity
 import com.recall.app.core.database.entity.DuplicateGroupEntity
 import com.recall.app.core.database.entity.DuplicateGroupMemberCrossRef
@@ -44,7 +45,7 @@ import com.recall.app.core.database.entity.SearchHistoryEntity
         DuplicateGroupMemberCrossRef::class,
         SearchHistoryEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class RecallDatabase : RoomDatabase() {
@@ -59,4 +60,6 @@ abstract class RecallDatabase : RoomDatabase() {
     abstract fun memoryClusterDao(): MemoryClusterDao
 
     abstract fun duplicateDao(): DuplicateDao
+
+    abstract fun vaultAndBatchDao(): VaultAndBatchDao
 }
