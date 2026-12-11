@@ -42,7 +42,13 @@
   - `app-debug.apk`: **`105.92 MB`** (`111,062,030` bytes universal debug APK).
   - Merged release `AndroidManifest.xml`: `versionCode="1"`, `versionName="1.0.0"`, `allowBackup="false"`, **zero** `INTERNET`, `ACCESS_NETWORK_STATE`, `READ_MEDIA_IMAGES`, or `USE_EXACT_ALARM` declarations.
 - **16 KB Native `.so` Alignment Audit:** Direct ELF64 header inspection of every `.so` in `app-release.aab` (`arm64-v8a` & `x86_64`) verified `min_p_align = 0x4000` across all 8 64-bit native libraries (`libmlkit_google_ocr_pipeline.so`, `libtensorflowlite_jni.so`, `libandroidx.graphics.path.so`, `libdatastore_shared_counter.so`).
-- **Remaining Operator / Hardware Steps (`ENV-001`, `ENV-002`, `Q-004`):** Supply production upload keystore to sign `.aab`, publish [PRIVACY_POLICY.md](PRIVACY_POLICY.md) to a public HTTPS URL, and execute physical-device `connectedDebugAndroidTest` / `bundletool` / TalkBack walkthrough / Play Console Pre-Launch Report.
+- **On-Device / Emulator Verification (API 36 `google_apis_ps16k`, 16 KB Page-Size Kernel `getconf PAGESIZE = 16384`):**
+  - Fixed global `androidx.test:runner:1.7.0` (`libs.androidx.test.runner`) dependency in [build.gradle.kts](file:///c:/Users/rikde/Desktop/recall%20v2/build.gradle.kts) / [libs.versions.toml](file:///c:/Users/rikde/Desktop/recall%20v2/gradle/libs.versions.toml) caught on initial `connectedDebugAndroidTest` run.
+  - **`LiteRtTextEmbedderTest` (`:core:ai:connectedDebugAndroidTest`):** **`1/1` passed (`2.586s`)** — bundled `all-MiniLM-L6-v2-int8.tflite` + LiteRT native runtime executed cleanly on 16 KB Android 16.
+  - **`ScreenshotDaoTest` (`:core:database:connectedDebugAndroidTest`):** **`2/2` passed (`0.918s`, `0.117s`)** — real Android SQLite `@Fts4` search, sensitive exclusion, and interrupted job recovery verified.
+  - **`HybridSearchBenchmarkTest` (`:core:retrieval:connectedDebugAndroidTest`):** **`1/1` passed (`12.011s`)** — 1,000-screenshot end-to-end hybrid benchmark verified.
+  - **R8 Release Smoke Test (`com.recall.app`):** Signed scratch copy of `app-release-unsigned.apk` with local debug keystore, installed on `recall_api36_ps16k`, cold-launched `.MainActivity`, observed `ProfileInstaller` baseline profile load, walked Onboarding -> Privacy & Permissions -> Home Dashboard (`Search` + bottom navigation) with **zero crashes**.
+- **Remaining Operator Steps (`ENV-001` physical checks, `ENV-002`, `Q-004`):** Supply production upload keystore to sign `.aab`, publish [PRIVACY_POLICY.md](PRIVACY_POLICY.md) to a public HTTPS URL, and verify physical ARM64 hardware / TalkBack / Play Console Pre-Launch Report.
 
 ---
 

@@ -16,6 +16,8 @@ plugins {
     alias(libs.plugins.ktlint) apply false
 }
 
+val testRunnerLib = libs.androidx.test.runner
+
 subprojects {
     apply(plugin = "io.gitlab.arturbosch.detekt")
     apply(plugin = "org.jlleitschuh.gradle.ktlint")
@@ -58,5 +60,6 @@ subprojects {
                 targetCompatibility = JavaVersion.VERSION_21
             }
         }
+        dependencies.add("androidTestImplementation", testRunnerLib)
     }
 }
