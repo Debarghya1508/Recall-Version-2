@@ -13,12 +13,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +29,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -72,7 +77,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -101,6 +109,7 @@ fun ScreenshotDetailLensScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -128,6 +137,7 @@ fun ScreenshotDetailLensScreen(
     }
 
     val copyWithFeedback: (String) -> Unit = { text ->
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         copyToClipboard(context, text, state.detail?.summary?.isSensitive == true)
         scope.launch { snackbarHostState.showSnackbar("Copied to clipboard") }
     }
@@ -186,6 +196,11 @@ fun ScreenshotDetailLensScreen(
                     text = blockText,
                     onCopy = { copyWithFeedback(blockText) },
                     onDismiss = { viewModel.selectBlock(null) },
+                )
+            } ?: state.detail?.entities?.takeIf { it.isNotEmpty() }?.let { entities ->
+                EntityQuickActionsRibbon(
+                    entities = entities,
+                    onSelectEntity = viewModel::openEntityActions,
                 )
             }
 
@@ -373,6 +388,41 @@ private fun LensTopBar(
             )
         },
     )
+}
+
+@Composable
+private fun EntityQuickActionsRibbon(entities: List<ExtractedEntity>, onSelectEntity: (ExtractedEntity) -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = RecallSpacing.md, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(RecallSpacing.xs),
+    ) {
+        items(entities.take(8), key = { it.id }) { entity ->
+            AssistChip(
+                onClick = { onSelectEntity(entity) },
+                label = {
+                    Text(
+                        text = "${entity.type.displayLabel()}: ${entity.rawValue.take(22)}",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+        }
+    }
+}
+
+private fun resolveSwatchColor(name: String): Color = when (name.trim().lowercase()) {
+    "red", "crimson", "maroon" -> Color(0xFFEF4444)
+    "orange", "coral" -> Color(0xFFF97316)
+    "amber", "yellow", "gold" -> Color(0xFFF59E0B)
+    "green", "emerald", "mint" -> Color(0xFF10B981)
+    "teal", "cyan", "aqua" -> Color(0xFF14B8A6)
+    "blue", "navy", "sky", "cobalt" -> Color(0xFF3B82F6)
+    "indigo", "violet", "purple", "lavender" -> Color(0xFF8B5CF6)
+    "pink", "magenta", "rose" -> Color(0xFFEC4899)
+    "white", "cream", "ivory" -> Color(0xFFF8FAFC)
+    "black", "charcoal", "dark" -> Color(0xFF1E293B)
+    else -> Color(0xFF64748B)
 }
 
 @Composable
@@ -593,8 +643,19 @@ private fun DetailsTabContent(
                 detail.summary.visualTags.forEach { tag ->
                     AssistChip(onClick = {}, label = { Text(tag) })
                 }
-                detail.summary.dominantColors.forEach { color ->
-                    AssistChip(onClick = {}, label = { Text("Color: $color") })
+                detail.summary.dominantColors.forEach { colorName ->
+                    AssistChip(
+                        onClick = {},
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(resolveSwatchColor(colorName)),
+                            )
+                        },
+                        label = { Text(colorName) },
+                    )
                 }
             }
         }

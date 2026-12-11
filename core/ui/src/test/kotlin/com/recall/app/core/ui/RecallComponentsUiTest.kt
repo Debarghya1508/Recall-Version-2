@@ -14,6 +14,7 @@ import com.recall.app.core.model.IndexingStatus
 import com.recall.app.core.model.MediaStatus
 import com.recall.app.core.model.ScreenshotSummary
 import com.recall.app.core.ui.components.ConfidenceBadge
+import com.recall.app.core.ui.components.MemoryCoverageRing
 import com.recall.app.core.ui.components.RecallEmptyState
 import com.recall.app.core.ui.components.ScreenshotGridCard
 import com.recall.app.core.ui.navigation.RecallBottomBar
@@ -107,5 +108,15 @@ class RecallComponentsUiTest {
         composeRule.onNodeWithText("Collections").assertIsDisplayed()
         composeRule.onNodeWithText("Ask").assertIsDisplayed()
         assertThat(selected).isEqualTo(TopLevelDestination.SEARCH)
+    }
+
+    @Test
+    fun memoryCoverageRingDisplaysCenterPercentage() {
+        composeRule.setContent {
+            RecallTheme(darkTheme = true) {
+                MemoryCoverageRing(progress = 0.86f, centerLabel = "86%")
+            }
+        }
+        composeRule.onNodeWithText("86%").assertIsDisplayed()
     }
 }

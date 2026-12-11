@@ -20,11 +20,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 @Immutable
+data class QaTurnUi(val id: Long, val question: String, val response: QaResponse)
+
+@Immutable
 data class AskRecallUiState(
     val questionInput: String = "",
     val submittedQuestion: String? = null,
     val isSearching: Boolean = false,
     val response: QaResponse? = null,
+    val conversationHistory: List<QaTurnUi> = emptyList(),
     val errorMessage: String? = null,
     val spendWindowDays: Int = 90,
     val spendAnalytics: SpendAnalyticsSummary? = null,
@@ -46,6 +50,7 @@ class AskRecallViewModel @Inject constructor(
     val uiState: StateFlow<AskRecallUiState> = _uiState.asStateFlow()
 
     private var activeJob: Job? = null
+    private var nextTurnId: Long = 1L
 
     init {
         if (searchRepository != null) {
@@ -88,10 +93,17 @@ class AskRecallViewModel @Inject constructor(
             val prefs = preferencesRepository.preferences.first()
             when (val result = askRecallEngine.answer(raw, includeSensitive = prefs.includeSensitiveInSearch)) {
                 is AppResult.Success -> {
-                    _uiState.update {
-                        it.copy(
+                    val turn = QaTurnUi(
+                        id = nextTurnId++,
+                        question = raw,
+                        response = result.value,
+                    )
+                    _uiState.update { state ->
+                        state.copy(
                             isSearching = false,
+                            questionInput = "",
                             response = result.value,
+                            conversationHistory = (state.conversationHistory + turn).takeLast(12),
                             errorMessage = null,
                         )
                     }
@@ -117,6 +129,20 @@ class AskRecallViewModel @Inject constructor(
                 submittedQuestion = null,
                 isSearching = false,
                 response = null,
+                errorMessage = null,
+            )
+        }
+    }
+
+    fun clearThread() {
+        activeJob?.cancel()
+        _uiState.update {
+            it.copy(
+                questionInput = "",
+                submittedQuestion = null,
+                isSearching = false,
+                response = null,
+                conversationHistory = emptyList(),
                 errorMessage = null,
             )
         }

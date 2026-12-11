@@ -25,9 +25,9 @@ Recall is a privacy-first, commercial-grade Android productivity application dev
 
 ## Project Status
 
-- **Current Milestone:** **v1.3.0 Production Release Ready (`versionCode = 3`)**
-- **Release Bundle:** R8-minified `app-release.aab` (`82.39 MB`, `arm64-v8a` filtered bundle entries `45.07 MB` incl. Play metadata), all 64-bit native `.so` libraries verified at **16 KB (`0x4000`) ELF `PT_LOAD` alignment** (`ADR-026`, unchanged native libs in `v1.3.0`).
-- **Automated Verification:** `110/110` JVM & Robolectric tests across `46` suites passing + `5/5` instrumentation tests across 3 suites on physical `OPPO CPH2737` (Room `v1 -> v2` migration, LiteRT ARM64 embedding, 1,000-item hybrid benchmark); `ktlintCheck`, `detekt`, `lintDebug`, `assembleRelease`, and `bundleRelease` green. See [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md), [docs/PROGRESS.md](docs/PROGRESS.md), and [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
+- **Current Milestone:** **v1.4.0 Flagship Production Release Ready (`versionCode = 4`)**
+- **Release Bundle:** R8-minified `app-release.aab` (`82.53 MB`, `arm64-v8a` filtered bundle entries `45.20 MB` incl. Play metadata), all 64-bit native `.so` libraries verified at **16 KB (`0x4000`) ELF `PT_LOAD` alignment** (`ADR-026`, unchanged native libs in `v1.4.0`).
+- **Automated Verification:** `112/112` JVM & Robolectric tests across `47` suites passing + `5/5` instrumentation tests across 3 suites on physical `OPPO CPH2737` (Room `v1 -> v2` migration, LiteRT ARM64 embedding, 1,000-item hybrid benchmark); `ktlintCheck`, `detekt`, `lintDebug`, `assembleRelease`, and `bundleRelease` green. See [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md), [docs/PROGRESS.md](docs/PROGRESS.md), and [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
 
 ---
 

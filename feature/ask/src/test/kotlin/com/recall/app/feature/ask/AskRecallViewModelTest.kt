@@ -79,6 +79,9 @@ class AskRecallViewModelTest {
             assertThat(capturedSensitive).isFalse()
             assertThat(updated.response?.answerText).isEqualTo("₹1,485")
             assertThat(updated.response?.evidenceList?.firstOrNull()?.blockId).isEqualTo("blk_2")
+            assertThat(updated.conversationHistory).hasSize(1)
+            assertThat(updated.conversationHistory.first().question)
+                .isEqualTo("How much did I pay for my train ticket?")
         }
     }
 }

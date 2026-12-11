@@ -7,6 +7,12 @@ import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,6 +58,7 @@ import com.recall.app.core.ui.navigation.RecallNavigationRail
 import com.recall.app.core.ui.navigation.RecallRoute
 import com.recall.app.core.ui.navigation.TopLevelDestination
 import com.recall.app.core.ui.theme.RecallTheme
+import com.recall.app.core.ui.theme.RecallThemeTokens
 import com.recall.app.feature.ask.AskRecallScreen
 import com.recall.app.feature.clean.RecallCleanScreen
 import com.recall.app.feature.collections.CollectionDetailScreen
@@ -390,9 +397,26 @@ private fun navigateTopLevelTab(navController: androidx.navigation.NavHostContro
 
 @Composable
 private fun RecallNavHost(navController: androidx.navigation.NavHostController, startDestination: RecallRoute) {
+    val reducedMotion = RecallThemeTokens.isReducedMotion
     NavHost(
         navController = navController,
         startDestination = startDestination,
+        enterTransition = {
+            if (reducedMotion) {
+                EnterTransition.None
+            } else {
+                fadeIn(tween(220)) + scaleIn(initialScale = 0.97f, animationSpec = tween(220))
+            }
+        },
+        exitTransition = {
+            if (reducedMotion) ExitTransition.None else fadeOut(tween(160))
+        },
+        popEnterTransition = {
+            if (reducedMotion) EnterTransition.None else fadeIn(tween(200))
+        },
+        popExitTransition = {
+            if (reducedMotion) ExitTransition.None else fadeOut(tween(150))
+        },
     ) {
         composable<RecallRoute.Onboarding> {
             OnboardingScreen(
@@ -419,6 +443,8 @@ private fun RecallNavHost(navController: androidx.navigation.NavHostController, 
                 onOpenClean = { navController.navigate(RecallRoute.RecallClean) },
                 onOpenSettings = { navController.navigate(RecallRoute.Settings) },
                 onOpenScreenshot = { id -> navController.navigate(RecallRoute.LensDetail(id)) },
+                onOpenAsk = { navigateTopLevelTab(navController, TopLevelDestination.ASK) },
+                onOpenCollection = { id -> navController.navigate(RecallRoute.CollectionDetail(id)) },
             )
         }
         composable<RecallRoute.Indexing> {

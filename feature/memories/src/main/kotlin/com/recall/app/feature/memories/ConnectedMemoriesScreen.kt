@@ -24,9 +24,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -80,6 +82,7 @@ fun ConnectedMemoriesScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    var constellationMode by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.statusMessage) {
         val msg = state.statusMessage ?: return@LaunchedEffect
@@ -95,6 +98,22 @@ fun ConnectedMemoriesScreen(
                 title = "Connected Memories",
                 onNavigateBack = onBack,
                 actions = {
+                    if (state.suggested.isNotEmpty() || state.accepted.isNotEmpty()) {
+                        IconButton(onClick = { constellationMode = !constellationMode }) {
+                            Icon(
+                                imageVector = if (constellationMode) {
+                                    Icons.Default.ViewAgenda
+                                } else {
+                                    Icons.Default.Hub
+                                },
+                                contentDescription = if (constellationMode) {
+                                    "Switch to cards view"
+                                } else {
+                                    "Switch to constellation graph"
+                                },
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { viewModel.recomputeSuggestions(silent = false) },
                         enabled = !state.isRecomputing,
@@ -107,6 +126,7 @@ fun ConnectedMemoriesScreen(
     ) { padding ->
         ConnectedMemoriesBody(
             state = state,
+            constellationMode = constellationMode,
             onRefresh = { viewModel.recomputeSuggestions(silent = false) },
             onOpenScreenshot = onOpenScreenshot,
             onAccept = viewModel::acceptCluster,
@@ -141,6 +161,7 @@ fun ConnectedMemoriesScreen(
 @Composable
 private fun ConnectedMemoriesBody(
     state: MemoriesUiState,
+    constellationMode: Boolean,
     onRefresh: () -> Unit,
     onOpenScreenshot: (String) -> Unit,
     onAccept: (String) -> Unit,
@@ -150,6 +171,8 @@ private fun ConnectedMemoriesBody(
     onRemoveMember: (String, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var selectedTypeFilter by rememberSaveable { mutableStateOf("ALL") }
+
     if (state.suggested.isEmpty() && state.accepted.isEmpty()) {
         Column(
             modifier = modifier,
@@ -172,54 +195,103 @@ private fun ConnectedMemoriesBody(
         return
     }
 
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(RecallSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(RecallSpacing.md),
-    ) {
-        if (state.isRecomputing) {
-            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+    val typeFilterPred: (MemoryCluster) -> Boolean = { c ->
+        when (selectedTypeFilter) {
+            "SUGGESTED" -> state.suggested.any { it.id == c.id }
+            "TRIP" -> c.clusterType.equals("TRIP", ignoreCase = true)
+            "TRANSACTION" -> c.clusterType.equals("TRANSACTION", ignoreCase = true)
+            "VISUAL" -> c.clusterType.equals("VISUAL_STORY", ignoreCase = true)
+            else -> true
+        }
+    }
+    val filteredSuggested = state.suggested.filter(typeFilterPred)
+    val filteredAccepted = state.accepted.filter(typeFilterPred)
+
+    Column(modifier = modifier) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = RecallSpacing.lg, vertical = RecallSpacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(RecallSpacing.xs),
+        ) {
+            val filters = listOf(
+                "ALL" to "All",
+                "SUGGESTED" to "Suggested",
+                "TRIP" to "Trips",
+                "TRANSACTION" to "Payments",
+                "VISUAL" to "Visual Moments",
+            )
+            items(filters, key = { it.first }) { (key, label) ->
+                FilterChip(
+                    selected = selectedTypeFilter == key,
+                    onClick = { selectedTypeFilter = key },
+                    label = { Text(label) },
+                )
+            }
         }
 
-        if (state.suggested.isNotEmpty()) {
-            item {
-                Text(
-                    text = "Suggested Memories (${state.suggested.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-            }
-            items(state.suggested, key = { it.id }) { cluster ->
-                MemoryClusterCard(
-                    cluster = cluster,
-                    isSuggested = true,
-                    onOpenScreenshot = onOpenScreenshot,
-                    onAccept = { onAccept(cluster.id) },
-                    onReject = { onReject(cluster.id) },
-                    onRename = { onOpenRename(cluster) },
-                    onAddMember = { onOpenAddMember(cluster) },
-                    onRemoveMember = { sid -> onRemoveMember(cluster.id, sid) },
-                )
-            }
+        if (constellationMode) {
+            val combined = filteredSuggested + filteredAccepted
+            MemoryConstellationView(
+                clusters = combined,
+                suggestedIds = filteredSuggested.map { it.id }.toSet(),
+                onOpenScreenshot = onOpenScreenshot,
+                onAccept = onAccept,
+                onReject = onReject,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(RecallSpacing.lg),
+            )
+            return
         }
 
-        if (state.accepted.isNotEmpty()) {
-            item {
-                Text(
-                    text = "Saved Memories (${state.accepted.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                )
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(RecallSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(RecallSpacing.md),
+        ) {
+            if (state.isRecomputing) {
+                item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
             }
-            items(state.accepted, key = { it.id }) { cluster ->
-                MemoryClusterCard(
-                    cluster = cluster,
-                    isSuggested = false,
-                    onOpenScreenshot = onOpenScreenshot,
-                    onAccept = {},
-                    onReject = { onReject(cluster.id) },
-                    onRename = { onOpenRename(cluster) },
-                    onAddMember = { onOpenAddMember(cluster) },
-                    onRemoveMember = { sid -> onRemoveMember(cluster.id, sid) },
-                )
+
+            if (filteredSuggested.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Suggested Memories (${filteredSuggested.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                items(filteredSuggested, key = { it.id }) { cluster ->
+                    MemoryClusterCard(
+                        cluster = cluster,
+                        isSuggested = true,
+                        onOpenScreenshot = onOpenScreenshot,
+                        onAccept = { onAccept(cluster.id) },
+                        onReject = { onReject(cluster.id) },
+                        onRename = { onOpenRename(cluster) },
+                        onAddMember = { onOpenAddMember(cluster) },
+                        onRemoveMember = { sid -> onRemoveMember(cluster.id, sid) },
+                    )
+                }
+            }
+
+            if (filteredAccepted.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "Saved Memories (${filteredAccepted.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                items(filteredAccepted, key = { it.id }) { cluster ->
+                    MemoryClusterCard(
+                        cluster = cluster,
+                        isSuggested = false,
+                        onOpenScreenshot = onOpenScreenshot,
+                        onAccept = {},
+                        onReject = { onReject(cluster.id) },
+                        onRename = { onOpenRename(cluster) },
+                        onAddMember = { onOpenAddMember(cluster) },
+                        onRemoveMember = { sid -> onRemoveMember(cluster.id, sid) },
+                    )
+                }
             }
         }
     }

@@ -1,5 +1,11 @@
 package com.recall.app.core.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -12,12 +18,15 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -26,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.recall.app.core.model.ExtractedEntity
 import com.recall.app.core.model.OcrBlock
+import com.recall.app.core.ui.theme.RecallThemeTokens
 
 @Composable
 fun RecallLensOverlay(
@@ -43,8 +53,26 @@ fun RecallLensOverlay(
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
 
+    val haptics = LocalHapticFeedback.current
+    val reducedMotion = RecallThemeTokens.isReducedMotion
+    val pulseAlpha = if (reducedMotion) {
+        0.34f
+    } else {
+        val transition = rememberInfiniteTransition(label = "lensPulse")
+        val anim by transition.animateFloat(
+            initialValue = 0.16f,
+            targetValue = 0.36f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "lensPulseAlpha",
+        )
+        anim
+    }
+
     val primaryColor = MaterialTheme.colorScheme.primary
-    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val secondaryColor = MaterialTheme.colorScheme.tertiary
 
     Box(
         modifier = modifier
@@ -77,9 +105,14 @@ fun RecallLensOverlay(
                 .pointerInput(blocks, imageWidth, imageHeight) {
                     detectTapGestures(
                         onDoubleTap = {
-                            scale = 1f
-                            offsetX = 0f
-                            offsetY = 0f
+                            if (scale > 1.05f) {
+                                scale = 1f
+                                offsetX = 0f
+                                offsetY = 0f
+                            } else {
+                                scale = 2.15f
+                            }
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         },
                         onTap = { tapOffset ->
                             val fitted = LensCoordinateMapper.computeFittedImageRect(
@@ -89,6 +122,9 @@ fun RecallLensOverlay(
                                 imageHeight = imageHeight,
                             )
                             val hit = LensCoordinateMapper.findTappedBlock(tapOffset.x, tapOffset.y, fitted, blocks)
+                            if (hit != null) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
                             onSelectBlock(hit)
                         },
                     )
@@ -118,31 +154,35 @@ fun RecallLensOverlay(
                         imageWidth = imageWidth,
                         imageHeight = imageHeight,
                     )
+                    val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
                     blocks.forEach { block ->
                         val rect = LensCoordinateMapper.normalizedToViewportRect(block.bounds, fitted)
                         val isSelected = block.id == selectedBlockId
                         if (isSelected) {
-                            drawRect(
-                                color = primaryColor.copy(alpha = 0.22f),
+                            drawRoundRect(
+                                color = primaryColor.copy(alpha = pulseAlpha),
                                 topLeft = Offset(rect.left, rect.top),
                                 size = Size(rect.width, rect.height),
+                                cornerRadius = radius,
                             )
                         }
-                        drawRect(
-                            color = if (isSelected) primaryColor else primaryColor.copy(alpha = 0.45f),
+                        drawRoundRect(
+                            color = if (isSelected) primaryColor else primaryColor.copy(alpha = 0.42f),
                             topLeft = Offset(rect.left, rect.top),
                             size = Size(rect.width, rect.height),
-                            style = Stroke(width = if (isSelected) 3.dp.toPx() else 1.5.dp.toPx()),
+                            cornerRadius = radius,
+                            style = Stroke(width = if (isSelected) 2.5.dp.toPx() else 1.25.dp.toPx()),
                         )
                     }
                     entities.forEach { entity ->
                         val bounds = entity.bounds ?: return@forEach
                         val rect = LensCoordinateMapper.normalizedToViewportRect(bounds, fitted)
-                        drawRect(
-                            color = secondaryColor.copy(alpha = 0.8f),
+                        drawRoundRect(
+                            color = secondaryColor.copy(alpha = 0.85f),
                             topLeft = Offset(rect.left, rect.top),
                             size = Size(rect.width, rect.height),
-                            style = Stroke(width = 1.dp.toPx()),
+                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                            style = Stroke(width = 1.25.dp.toPx()),
                         )
                     }
                 }

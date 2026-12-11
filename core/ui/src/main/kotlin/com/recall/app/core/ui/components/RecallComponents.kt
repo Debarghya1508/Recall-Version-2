@@ -1,10 +1,28 @@
 package com.recall.app.core.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -36,22 +55,37 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.recall.app.core.model.ConfidenceLevel
 import com.recall.app.core.model.ScreenshotSummary
 import com.recall.app.core.ui.theme.RecallSpacing
 import com.recall.app.core.ui.theme.RecallThemeTokens
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,17 +123,66 @@ fun RecallTopBar(
     )
 }
 
+private val animatedSearchHints = listOf(
+    "UPI payment of 500 rupees",
+    "Flight PNR or train ticket",
+    "Wi-Fi password or QR code",
+    "AI internship deadline",
+    "Blue jacket saved photo",
+)
+
 @Composable
 fun RecallSearchPill(placeholder: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val reducedMotion = RecallThemeTokens.isReducedMotion
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && !reducedMotion) 0.985f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "searchPillScale",
+    )
+    var hintIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(reducedMotion) {
+        if (!reducedMotion) {
+            while (true) {
+                delay(3_200L)
+                hintIndex = (hintIndex + 1) % (animatedSearchHints.size + 1)
+            }
+        }
+    }
+    val shownText = if (hintIndex == 0 || reducedMotion) {
+        placeholder
+    } else {
+        "Try \"${animatedSearchHints[hintIndex - 1]}\""
+    }
+
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(26.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, RecallThemeTokens.extendedColors.hairlineBorder),
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.horizontalGradient(
+                colors = listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                    RecallThemeTokens.extendedColors.hairlineBorder,
+                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.40f),
+                ),
+            ),
+        ),
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .height(54.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(26.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .semantics { contentDescription = placeholder },
     ) {
         Row(
@@ -114,15 +197,129 @@ fun RecallSearchPill(placeholder: String, onClick: () -> Unit, modifier: Modifie
                 tint = MaterialTheme.colorScheme.primary,
             )
             Spacer(modifier = Modifier.width(RecallSpacing.md))
-            Text(
-                text = placeholder,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            AnimatedContent(
+                targetState = shownText,
+                transitionSpec = {
+                    if (reducedMotion) {
+                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                    } else {
+                        (fadeIn(tween(260)) + slideInVertically { it / 2 })
+                            .togetherWith(fadeOut(tween(180)) + slideOutVertically { -it / 2 })
+                    }
+                },
+                label = "searchHintMarquee",
+                modifier = Modifier.weight(1f),
+            ) { labelText ->
+                Text(
+                    text = labelText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(modifier = Modifier.width(RecallSpacing.sm))
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+            ) {
+                Text(
+                    text = "AI",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
         }
     }
+}
+
+/**
+ * Animated circular Canvas ring displaying offline indexing or memory readiness coverage.
+ */
+@Composable
+fun MemoryCoverageRing(
+    progress: Float,
+    centerLabel: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 64.dp,
+    strokeWidth: Dp = 6.dp,
+) {
+    val reducedMotion = RecallThemeTokens.isReducedMotion
+    val clamped = progress.coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = if (reducedMotion) tween(0) else tween(700, easing = FastOutSlowInEasing),
+        label = "memoryCoverageArc",
+    )
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val trackColor = RecallThemeTokens.extendedColors.hairlineBorder
+
+    Box(
+        modifier = modifier.size(size),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = strokeWidth.toPx()
+            drawArc(
+                color = trackColor,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            )
+            if (animatedProgress > 0f) {
+                drawArc(
+                    brush = Brush.sweepGradient(listOf(primary, tertiary, primary)),
+                    startAngle = -90f,
+                    sweepAngle = 360f * animatedProgress,
+                    useCenter = false,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
+            }
+        }
+        Text(
+            text = centerLabel,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/**
+ * Animated ambient status dot honoring reduced-motion accessibility settings.
+ */
+@Composable
+fun PulseDotIndicator(color: Color, modifier: Modifier = Modifier, dotSize: Dp = 8.dp) {
+    val reducedMotion = RecallThemeTokens.isReducedMotion
+    val scale = if (reducedMotion) {
+        1f
+    } else {
+        val transition = rememberInfiniteTransition(label = "pulseDot")
+        val animated by transition.animateFloat(
+            initialValue = 0.85f,
+            targetValue = 1.25f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "pulseDotScale",
+        )
+        animated
+    }
+    Box(
+        modifier = modifier
+            .size(dotSize)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .background(color),
+    )
 }
 
 @Composable
@@ -283,6 +480,20 @@ fun ScreenshotGridCard(
     onLongClick: (() -> Unit)? = null,
     isSelected: Boolean = false,
 ) {
+    val reducedMotion = RecallThemeTokens.isReducedMotion
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = when {
+            isSelected -> 0.96f
+            isPressed && !reducedMotion -> 0.975f
+            else -> 1f
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "gridCardScale",
+    )
+
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
@@ -295,16 +506,30 @@ fun ScreenshotGridCard(
             },
         ),
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(MaterialTheme.shapes.medium)
             .let { base ->
                 if (onLongClick != null) {
                     base.combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = null,
                         role = Role.Button,
                         onClick = onClick,
-                        onLongClick = onLongClick,
+                        onLongClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLongClick()
+                        },
                     )
                 } else {
-                    base.clickable(role = Role.Button, onClick = onClick)
+                    base.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
                 }
             }
             .semantics {
@@ -321,64 +546,83 @@ fun ScreenshotGridCard(
                 .aspectRatio(0.75f),
         ) {
             ScreenshotThumbnailBox(screenshot = screenshot, modifier = Modifier.fillMaxSize())
-
-            if (isSelected) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = "Selected",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier
-                            .padding(4.dp)
-                            .size(16.dp),
-                    )
-                }
-            }
-
-            if (screenshot.isVaulted) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = "AES-GCM Vaulted",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .padding(4.dp)
-                            .size(14.dp),
-                    )
-                }
-            }
-
-            if (screenshot.isFavorite) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Star,
-                        contentDescription = "Favorite",
-                        tint = RecallThemeTokens.extendedColors.warning,
-                        modifier = Modifier
-                            .padding(4.dp)
-                            .size(16.dp),
-                    )
-                }
-            }
+            ScreenshotGridBadges(screenshot = screenshot, isSelected = isSelected)
         }
+    }
+}
+
+@Composable
+private fun ScreenshotGridBadges(screenshot: ScreenshotSummary, isSelected: Boolean) {
+    val hasBadge = screenshot.isFavorite || screenshot.isVaulted || isSelected
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (!screenshot.isSensitive && hasBadge) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.42f)),
+                        ),
+                    ),
+            )
+        }
+        if (isSelected) {
+            GridCornerBadge(
+                icon = Icons.Default.CheckCircle,
+                contentDescription = "Selected",
+                tint = MaterialTheme.colorScheme.onPrimary,
+                containerColor = MaterialTheme.colorScheme.primary,
+                iconSize = 16.dp,
+                modifier = Modifier.align(Alignment.TopStart),
+            )
+        }
+        if (screenshot.isVaulted) {
+            GridCornerBadge(
+                icon = Icons.Default.Lock,
+                contentDescription = "AES-GCM Vaulted",
+                tint = MaterialTheme.colorScheme.primary,
+                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                iconSize = 14.dp,
+                modifier = Modifier.align(Alignment.BottomStart),
+            )
+        }
+        if (screenshot.isFavorite) {
+            GridCornerBadge(
+                icon = Icons.Default.Star,
+                contentDescription = "Favorite",
+                tint = RecallThemeTokens.extendedColors.warning,
+                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                iconSize = 16.dp,
+                modifier = Modifier.align(Alignment.TopEnd),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GridCornerBadge(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    containerColor: Color,
+    iconSize: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = containerColor,
+        modifier = modifier.padding(6.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier
+                .padding(4.dp)
+                .size(iconSize),
+        )
     }
 }
 

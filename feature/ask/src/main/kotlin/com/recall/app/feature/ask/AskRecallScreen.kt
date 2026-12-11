@@ -1,8 +1,14 @@
 package com.recall.app.feature.ask
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -25,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -45,18 +54,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.recall.app.core.model.CategorySpendBreakdown
 import com.recall.app.core.model.QaEvidence
 import com.recall.app.core.model.QaResponse
 import com.recall.app.core.model.SearchResultItem
 import com.recall.app.core.model.SpendAnalyticsSummary
 import com.recall.app.core.ui.components.ConfidenceBadge
+import com.recall.app.core.ui.components.PulseDotIndicator
 import com.recall.app.core.ui.components.RecallEmptyState
 import com.recall.app.core.ui.components.RecallTopBar
 import com.recall.app.core.ui.components.ScreenshotThumbnailBox
@@ -82,132 +98,227 @@ fun AskRecallScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    val copyAnswerText: (String) -> Unit = { text ->
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+            as? android.content.ClipboardManager
+        cm?.setPrimaryClip(android.content.ClipData.newPlainText("Recall Answer", text))
+        scope.launch {
+            snackbarHostState.showSnackbar("Answer copied")
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = { RecallTopBar(title = "Ask Recall") },
+        topBar = {
+            RecallTopBar(
+                title = "Ask Recall",
+                actions = {
+                    if (state.conversationHistory.isNotEmpty()) {
+                        IconButton(onClick = viewModel::clearThread) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteSweep,
+                                contentDescription = "Clear conversation thread",
+                            )
+                        }
+                    }
+                },
+            )
+        },
     ) { padding ->
-        LazyColumn(
+        AskRecallBody(
+            state = state,
+            onQuestionChange = viewModel::onQuestionChange,
+            onSubmit = viewModel::submitQuestion,
+            onClear = viewModel::clearAnswer,
+            onSelectWindowDays = viewModel::loadSpendAnalytics,
+            onCopyAnswer = copyAnswerText,
+            onOpenScreenshot = onOpenScreenshot,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(RecallSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(RecallSpacing.lg),
-        ) {
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AskRecallBody(
+    state: AskRecallUiState,
+    onQuestionChange: (String) -> Unit,
+    onSubmit: (String?) -> Unit,
+    onClear: () -> Unit,
+    onSelectWindowDays: (Int) -> Unit,
+    onCopyAnswer: (String) -> Unit,
+    onOpenScreenshot: (screenshotId: String, focusBlockId: String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val historyTurns = state.conversationHistory
+    val analytics = state.spendAnalytics
+    val isIdle = historyTurns.isEmpty() && state.submittedQuestion == null && !state.isSearching
+    val displayTurns = resolveDisplayTurns(state)
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(RecallSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(RecallSpacing.lg),
+    ) {
+        item {
+            QuestionInputBar(
+                question = state.questionInput,
+                onQuestionChange = onQuestionChange,
+                onSubmit = { onSubmit(null) },
+                onClear = onClear,
+            )
+        }
+        item {
+            SampleQuestionsSection(onSelectSample = { sample -> onSubmit(sample) })
+        }
+        if (state.isSearching) {
+            item { AskThinkingBanner() }
+        }
+        state.errorMessage?.let { errorMsg ->
+            item { AskErrorBanner(errorMsg = errorMsg) }
+        }
+        if (isIdle && analytics != null && analytics.receiptCount > 0) {
             item {
-                QuestionInputBar(
-                    question = state.questionInput,
-                    onQuestionChange = viewModel::onQuestionChange,
-                    onSubmit = { viewModel.submitQuestion() },
-                    onClear = viewModel::clearAnswer,
+                SpendAnalyticsCard(
+                    summary = analytics,
+                    selectedWindowDays = state.spendWindowDays,
+                    onSelectWindowDays = onSelectWindowDays,
+                    onAskCategory = { categoryName ->
+                        onSubmit("How much did I spend on $categoryName?")
+                    },
                 )
             }
-
+        }
+        if (isIdle) {
             item {
-                Text(text = "Sample Questions", style = MaterialTheme.typography.titleMedium)
-                Spacer(modifier = Modifier.height(RecallSpacing.sm))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
-                ) {
-                    starterQuestions.forEach { sample ->
-                        AssistChip(
-                            onClick = { viewModel.submitQuestion(sample) },
-                            label = { Text(sample) },
-                        )
-                    }
-                }
+                RecallEmptyState(
+                    icon = Icons.Default.AutoAwesome,
+                    title = "Extractive, Grounded Answers",
+                    description = "Ask Recall retrieves facts deterministically from your indexed screenshots " +
+                        "and cites exact highlighted text boxes—never guessing or inventing numbers.",
+                )
             }
-
-            if (state.isSearching) {
-                item {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
+        } else {
+            items(displayTurns, key = { it.id }) { turn ->
+                QaTurnSection(
+                    turn = turn,
+                    onCopyAnswer = onCopyAnswer,
+                    onOpenScreenshot = onOpenScreenshot,
+                )
             }
+        }
+    }
+}
 
-            val errorMsg = state.errorMessage
-            if (errorMsg != null) {
-                item {
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = errorMsg,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(RecallSpacing.md),
-                        )
-                    }
-                }
+private fun resolveDisplayTurns(state: AskRecallUiState): List<QaTurnUi> = when {
+    state.conversationHistory.isNotEmpty() -> state.conversationHistory.reversed()
+    state.response != null && !state.isSearching -> {
+        listOf(QaTurnUi(id = 0L, question = state.submittedQuestion.orEmpty(), response = state.response))
+    }
+    else -> emptyList()
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SampleQuestionsSection(onSelectSample: (String) -> Unit) {
+    Column {
+        Text(text = "Sample Questions", style = MaterialTheme.typography.titleMedium)
+        Spacer(modifier = Modifier.height(RecallSpacing.sm))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
+        ) {
+            starterQuestions.forEach { sample ->
+                AssistChip(
+                    onClick = { onSelectSample(sample) },
+                    label = { Text(sample) },
+                )
             }
+        }
+    }
+}
 
-            val response = state.response
-            val asked = state.submittedQuestion
-            val analytics = state.spendAnalytics
-            val showAnalytics = asked == null && !state.isSearching && (analytics?.receiptCount ?: 0) > 0
-            if (showAnalytics && analytics != null) {
-                item {
-                    SpendAnalyticsCard(
-                        summary = analytics,
-                        selectedWindowDays = state.spendWindowDays,
-                        onSelectWindowDays = viewModel::loadSpendAnalytics,
-                        onAskCategory = { categoryName ->
-                            viewModel.submitQuestion("How much did I spend on $categoryName?")
-                        },
-                    )
-                }
+@Composable
+private fun AskThinkingBanner() {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(RecallSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(RecallSpacing.xs),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PulseDotIndicator(color = MaterialTheme.colorScheme.primary)
+                Text(
+                    text = "Running on-device hybrid retrieval & entity verification...",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            if (asked == null && !state.isSearching) {
-                item {
-                    RecallEmptyState(
-                        icon = Icons.Default.AutoAwesome,
-                        title = "Extractive, Grounded Answers",
-                        description = "Ask Recall retrieves facts deterministically from your indexed screenshots " +
-                            "and cites exact highlighted text boxes—never guessing or inventing numbers.",
-                    )
-                }
-            } else if (response != null && !state.isSearching) {
-                item {
-                    QaAnswerCard(
-                        question = asked.orEmpty(),
-                        response = response,
-                        onCopyAnswer = { text ->
-                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                                as? android.content.ClipboardManager
-                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Recall Answer", text))
-                            scope.launch {
-                                snackbarHostState.showSnackbar("Answer copied")
-                            }
-                        },
-                    )
-                }
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
 
-                if (response.citations.isNotEmpty()) {
-                    item {
-                        Text(
-                            text = "Cited Evidence (${response.citations.size})",
-                            style = MaterialTheme.typography.titleMedium,
+@Composable
+private fun AskErrorBanner(errorMsg: String) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.errorContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = errorMsg,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.padding(RecallSpacing.md),
+        )
+    }
+}
+
+@Composable
+private fun QaTurnSection(
+    turn: QaTurnUi,
+    onCopyAnswer: (String) -> Unit,
+    onOpenScreenshot: (screenshotId: String, focusBlockId: String?) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(RecallSpacing.md)) {
+        QaAnswerCard(
+            question = turn.question,
+            response = turn.response,
+            onCopyAnswer = onCopyAnswer,
+        )
+        if (turn.response.citations.isNotEmpty()) {
+            Text(
+                text = "Cited Evidence (${turn.response.citations.size})",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            val evidenceByShot = turn.response.evidenceList.associateBy { it.screenshotId }
+            turn.response.citations.forEach { citation ->
+                QaEvidenceCard(
+                    citation = citation,
+                    evidence = evidenceByShot[citation.screenshot.id],
+                    onClick = {
+                        onOpenScreenshot(
+                            citation.screenshot.id,
+                            evidenceByShot[citation.screenshot.id]?.blockId,
                         )
-                    }
-                    val evidenceByShot = response.evidenceList.associateBy { it.screenshotId }
-                    items(response.citations, key = { it.screenshot.id }) { citation ->
-                        QaEvidenceCard(
-                            citation = citation,
-                            evidence = evidenceByShot[citation.screenshot.id],
-                            onClick = {
-                                onOpenScreenshot(
-                                    citation.screenshot.id,
-                                    evidenceByShot[citation.screenshot.id]?.blockId,
-                                )
-                            },
-                        )
-                    }
-                }
+                    },
+                )
             }
         }
     }
@@ -448,6 +559,7 @@ private fun SpendAnalyticsCard(
                 )
             }
             if (summary.categoryBreakdown.isNotEmpty()) {
+                SpendBreakdownCanvasBar(categories = summary.categoryBreakdown.take(4))
                 HorizontalDivider()
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(RecallSpacing.xs),
@@ -480,6 +592,77 @@ private fun SpendAnalyticsCard(
                             fontWeight = FontWeight.Medium,
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SpendBreakdownCanvasBar(categories: List<CategorySpendBreakdown>) {
+    val total = categories.sumOf { it.totalAmount }.coerceAtLeast(1.0)
+    val reducedMotion = RecallThemeTokens.isReducedMotion
+    val revealFraction by animateFloatAsState(
+        targetValue = 1f,
+        animationSpec = if (reducedMotion) tween(0) else tween(650, easing = FastOutSlowInEasing),
+        label = "spendBarReveal",
+    )
+    val segmentPalette = listOf(
+        MaterialTheme.colorScheme.primary,
+        MaterialTheme.colorScheme.tertiary,
+        RecallThemeTokens.extendedColors.success,
+        RecallThemeTokens.extendedColors.warning,
+    )
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+
+    Column(verticalArrangement = Arrangement.spacedBy(RecallSpacing.xs)) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(RoundedCornerShape(6.dp)),
+        ) {
+            drawRoundRect(
+                color = trackColor,
+                size = size,
+                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+            )
+            var cursorX = 0f
+            val totalWidth = size.width * revealFraction
+            categories.forEachIndexed { idx, cat ->
+                val segW = ((cat.totalAmount / total).toFloat() * totalWidth).coerceAtLeast(0f)
+                if (segW > 0.5f) {
+                    drawRect(
+                        color = segmentPalette[idx % segmentPalette.size],
+                        topLeft = Offset(cursorX, 0f),
+                        size = Size(segW, size.height),
+                    )
+                    cursorX += segW
+                }
+            }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(RecallSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            categories.forEachIndexed { idx, cat ->
+                val pct = ((cat.totalAmount / total) * 100.0).toInt().coerceIn(0, 100)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(segmentPalette[idx % segmentPalette.size]),
+                    )
+                    Text(
+                        text = "${cat.categoryName} $pct%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

@@ -1,6 +1,6 @@
 # Project Progress Log — Recall
 
-> **Current Phase:** v1.3.0 Intelligence Upgrade Complete (`versionCode = 3`, Built on Phases 0–14 + Power Pack + v1.2.0 Scaling)  
+> **Current Phase:** v1.4.0 Flagship Interactive UI/UX & Constellation Upgrade Complete (`versionCode = 4`)  
 > **Last Updated:** 2026-12-11  
 > **Workspace:** `c:\Users\rikde\Desktop\recall v2`  
 > **GitHub Remote:** `https://github.com/Debarghya1508/Recall-Version-2`
@@ -29,7 +29,26 @@
 
 ---
 
-## 2. v1.3.0 (`ADR-028`) Verification Results (Observed)
+## 2. v1.4.0 (`ADR-029`) Verification Results (Observed)
+
+- **Flagship UI/UX, Interactive Constellation, Multi-Turn Ask & Lens Upgrades:**
+  - **Design System & Navigation Motion (`:core:ui`, `MainActivity.kt`):** Added animated prompt marquee & AI pill in `RecallSearchPill`, spring press scale + scrim + haptics in `ScreenshotGridCard`, Canvas `MemoryCoverageRing` + `PulseDotIndicator` (all respecting `LocalReducedMotion`), hairline-divided `RecallBottomBar` & crested `RecallNavigationRail`, rounded pulsing highlights in `RecallLensOverlay`, and `RecallNavHost` fade/scale transitions.
+  - **Home Memory Command Center (`HomeScreen.kt`):** Added `MemoryCommandHeroCard` with live Canvas indexing coverage ring, `QuickIntelligenceRow` (`Ask AI` / `Memories` / `Remind` / `Clean`), `CollectionsSpotlightStrip`, and `RecentCapturesSection` (`All` / `Starred` / `7 Days` filters + `Rail` / `Grid` toggle).
+  - **Interactive Memory Constellation (`MemoryConstellationCanvas.kt` + `ConnectedMemoriesScreen.kt`):** Added golden-angle `ConstellationLayoutEngine`, pinch/pan/tap graph Canvas with animated hub pulse, strength-weighted edges, cluster type filters, and `SelectedConstellationInspector` alongside `Constellation / Cards` switching.
+  - **Multi-Turn Ask Recall & Spend Breakdown Bar (`AskRecallViewModel.kt` + `AskRecallScreen.kt`):** Added in-session multi-turn `conversationHistory` + `clearThread()`, thinking status banner, and an animated Canvas `SpendBreakdownCanvasBar` proportional category chart.
+  - **Recall Lens Quick-Action Ribbon & Color Swatches (`ScreenshotDetailLensScreen.kt`):** Added horizontal `EntityQuickActionsRibbon` for 1-tap entity sheets and colored swatch indicators in Details, and bumped `versionCode = 4` / `versionName = "1.4.0"`.
+- **Full v1.4.0 Gradle & Physical Hardware Gate (`OPPO CPH2737`, `arm64-v8a`, SDK 36):**
+  - `.\gradlew.bat ktlintCheck detekt :core:model:test testDebugUnitTest :app:assembleRelease :app:bundleRelease lintDebug` + sequential `connectedDebugAndroidTest` across `:core:database`, `:core:ai`, and `:core:retrieval` -> **`BUILD SUCCESSFUL`** (exit `0`).
+  - **`112` unit & Robolectric Compose UI tests across `47` suites (`0` failures, `0` skipped, `0` errors)**, including new `MemoryCoverageRing` UI test (`RecallComponentsUiTest.kt`) and `MemoryConstellationLayoutTest.kt`.
+  - **`5` physical `OPPO CPH2737` instrumentation tests across `3` suites (`0` failures)**: `LiteRtTextEmbedderTest` (`1/1`, `2.539s`), `ScreenshotDaoTest` incl. `MIGRATION_1_2` (`3/3`, `1.543s`), `HybridSearchBenchmarkTest` (`1/1`, `6.616s`).
+- **Release Bundle & Physical `OPPO CPH2737` Cold Start Profile:**
+  - `app-release.aab`: **`82.53 MB`** (`86,533,852` bytes across all 4 ABIs); `base/assets` `24.28 MB`, `base/dex` `2.90 MB`, `base/lib/arm64-v8a` `12.20 MB`, `base/res` `0.15 MB` (`arm64-v8a`-filtered bundle entries incl. metadata: `45.20 MB`).
+  - Merged release `AndroidManifest.xml`: `versionCode="4"`, **0** forbidden `<uses-permission>` declarations (`INTERNET`, `ACCESS_NETWORK_STATE`, `USE_EXACT_ALARM`).
+  - Physical **`OPPO CPH2737`** R8 cold start: **`729 ms`** (`WaitTime: 772 ms`), `TOTAL PSS: 148,213 KB` (`Java Heap: 13,476 KB`, `Native Heap: 85,328 KB`), **`0` app crashes**.
+
+---
+
+## 3. v1.3.0 (`ADR-028`) Verification Results (Observed)
 
 - **Intelligence, Memory Graph, Lens Export & Search Enhancements:**
   - **Ask Recall v2 (`QaIntentClassifier.kt` + `AskRecallEngineImpl.kt` + `AskRecallScreen.kt`):** Added `isListQuery` multi-item QA digests across up to 5 screenshots, `HAS_QR_BARCODE` filtering, broadened spend totals, `WIFI_CONFIG` / `QR_CODE` / `BARCODE` intent routing, structured `WIFI:S:...;P:...` credential formatting, one-tap answer copy with `SnackbarHost`, and new starter chips (`"What is my Wi-Fi password?"`, `"List all my PNRs"`).
@@ -47,7 +66,7 @@
 
 ---
 
-## 3. v1.2.0 (`ADR-027`) Verification Results (Observed)
+## 4. v1.2.0 (`ADR-027`) Verification Results (Observed)
 
 - **Duplicate Engine, Recall Clean UX & Production Hardening:**
   - **LSH Duplicate Engine (`DuplicateFinder.kt` + `DuplicateRepositoryImpl.kt`):** Replaced quadratic $O(N^2)$ pair scan with 8-band 16-bit LSH bucketing, EXIF-aware backfill decoding (`thumbnailPath` / `ImageDecoder`), `STRICT` / `BALANCED` / `BROAD` sensitivity tiers (`UserPreferencesRepository`), OCR/palette corroboration for recompressed/lightly cropped variants, `UPI_ID` / `QR_CODE` / `BARCODE` / `PHONE` & numeric OTP/order-ID conflict guardrails, and `Vaulted > Favorite > Entities > Resolution` keep-best ranking.
@@ -64,7 +83,7 @@
 
 ---
 
-## 4. Full Power Pack (`ADR-026`, v1.1) Baseline Results (Observed)
+## 5. Full Power Pack (`ADR-026`, v1.1) Baseline Results (Observed)
 
 - **Capabilities Shipped:**
   - **On-Device Vision AI & QR/Barcode Lens:** ML Kit Image Labeling (`17.0.9`) + Barcode/QR Scanning (`17.3.0`, extracting `QR_CODE`, `BARCODE`, `WIFI_CONFIG`, UPI/URL) + `DominantColorAnalyzer` HSV palette extraction + `chunk_index = -2` MiniLM visual vectors + `VisualSimilarityScorer` (**Find Similar** sheet in Recall Lens) + OCR `"Share"` action.
