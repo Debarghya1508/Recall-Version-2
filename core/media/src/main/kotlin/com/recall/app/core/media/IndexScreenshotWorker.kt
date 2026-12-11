@@ -6,6 +6,7 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.recall.app.core.ai.OcrEngine
+import com.recall.app.core.ai.PerceptualHasher
 import com.recall.app.core.common.IoDispatcher
 import com.recall.app.core.common.RecallLogger
 import com.recall.app.core.database.dao.ScreenshotDao
@@ -31,6 +32,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
     private val screenshotDao: ScreenshotDao,
     private val bitmapDecoder: SafeBitmapDecoder,
     private val ocrEngine: OcrEngine,
+    private val perceptualHasher: PerceptualHasher,
     private val postOcrCoordinator: PostOcrPipelineCoordinator,
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
@@ -46,7 +48,11 @@ class IndexScreenshotWorker @AssistedInject constructor(
         screenshotDao.updateIndexingStatus(screenshotId, IndexingStatus.PROCESSING.name, null)
 
         val bitmap = decodeSafely(row) ?: return@withContext Result.failure()
+        val hashes: Pair<Long, Long>?
         val ocrResult = try {
+            hashes = runCatching {
+                perceptualHasher.computeDHash(bitmap) to perceptualHasher.computePHash(bitmap)
+            }.getOrNull()
             ocrEngine.recognize(bitmap, screenshotId)
         } finally {
             bitmap.recycle()
@@ -67,7 +73,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
                 Result.failure()
             }
             is AppResult.Success -> {
-                persistOcrSuccess(row, ocrResult.value)
+                persistOcrSuccess(row, ocrResult.value, hashes)
                 Result.success()
             }
         }
@@ -104,7 +110,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
         return bitmap
     }
 
-    private suspend fun persistOcrSuccess(row: ScreenshotEntity, doc: OcrDocument) {
+    private suspend fun persistOcrSuccess(row: ScreenshotEntity, doc: OcrDocument, hashes: Pair<Long, Long>?) {
         val docEntity = OcrDocumentEntity(
             screenshotId = row.id,
             rawText = doc.rawText,
@@ -147,6 +153,8 @@ class IndexScreenshotWorker @AssistedInject constructor(
                 ocrVersion = doc.engineVersion,
                 embeddingModelVersion = embeddingResult.appliedModelVersion,
                 contentDateMs = entityArtifacts.contentDateMs ?: row.contentDateMs,
+                dhash = hashes?.first ?: row.dhash,
+                phash = hashes?.second ?: row.phash,
                 isSensitive = classification.isSensitive,
             ),
             ocrDocument = docEntity,

@@ -3,6 +3,7 @@ package com.recall.app.core.database
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import com.recall.app.core.database.dao.CollectionDao
+import com.recall.app.core.database.dao.DuplicateDao
 import com.recall.app.core.database.dao.MemoryClusterDao
 import com.recall.app.core.database.dao.ReminderDao
 import com.recall.app.core.database.dao.ScreenshotDao
@@ -56,4 +57,6 @@ abstract class RecallDatabase : RoomDatabase() {
     abstract fun reminderDao(): ReminderDao
 
     abstract fun memoryClusterDao(): MemoryClusterDao
+
+    abstract fun duplicateDao(): DuplicateDao
 }

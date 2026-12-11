@@ -160,4 +160,8 @@ abstract class AiModule {
     @Binds
     @Singleton
     abstract fun bindTextEmbedder(impl: LiteRtTextEmbedder): TextEmbedder
+
+    @Binds
+    @Singleton
+    abstract fun bindPerceptualHasher(impl: AndroidPerceptualHasher): PerceptualHasher
 }

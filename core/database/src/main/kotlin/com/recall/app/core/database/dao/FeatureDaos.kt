@@ -6,6 +6,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import com.recall.app.core.database.entity.CollectionEntity
+import com.recall.app.core.database.entity.DuplicateGroupEntity
+import com.recall.app.core.database.entity.DuplicateGroupMemberCrossRef
 import com.recall.app.core.database.entity.EmbeddingEntity
 import com.recall.app.core.database.entity.ExtractedEntityRow
 import com.recall.app.core.database.entity.MemoryClusterEntity
@@ -56,6 +58,28 @@ data class MemoryNodeRow(
 )
 
 data class ScreenshotThumbRow(val id: String, val thumbnailPath: String?)
+
+data class CleanupScreenshotRow(
+    val id: String,
+    val sha256: String,
+    val thumbnailPath: String?,
+    val sourceUri: String?,
+    val privateMediaPath: String?,
+    val mediaStatus: String,
+    val indexingStatus: String,
+    val capturedAtMs: Long,
+    val contentDateMs: Long?,
+    val dhash: Long?,
+    val phash: Long?,
+    val width: Int,
+    val height: Int,
+    val fileSizeBytes: Long,
+    val isFavorite: Boolean,
+    val isSensitive: Boolean,
+    val isDemo: Boolean,
+)
+
+data class CleanupHashSourceRow(val id: String, val privateMediaPath: String?, val sourceUri: String?)
 
 @Dao
 interface CollectionDao {
@@ -484,6 +508,79 @@ interface MemoryClusterDao {
     ) {
         deleteSuggestedClusters()
         clusters.forEach { upsertCluster(it) }
+        if (members.isNotEmpty()) insertMembers(members)
+    }
+}
+
+@Dao
+interface DuplicateDao {
+    @Query("SELECT * FROM duplicate_groups WHERE dismissed = 0")
+    fun observeActiveGroups(): Flow<List<DuplicateGroupEntity>>
+
+    @Query("SELECT * FROM duplicate_group_members")
+    fun observeAllGroupMembers(): Flow<List<DuplicateGroupMemberCrossRef>>
+
+    @Query("SELECT id FROM duplicate_groups WHERE dismissed = 1")
+    suspend fun findDismissedGroupIds(): List<String>
+
+    @Query("UPDATE duplicate_groups SET dismissed = 1 WHERE id = :groupId")
+    suspend fun dismissGroup(groupId: String)
+
+    @Query("DELETE FROM duplicate_groups WHERE dismissed = 0")
+    suspend fun deleteActiveGroups()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertGroups(groups: List<DuplicateGroupEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMembers(members: List<DuplicateGroupMemberCrossRef>)
+
+    @Query(
+        """
+        SELECT id, sha256, thumbnail_path AS thumbnailPath, source_uri AS sourceUri,
+               private_media_path AS privateMediaPath, media_status AS mediaStatus,
+               indexing_status AS indexingStatus, captured_at_ms AS capturedAtMs,
+               content_date_ms AS contentDateMs, dhash, phash, width, height,
+               file_size_bytes AS fileSizeBytes, is_favorite AS isFavorite,
+               is_sensitive AS isSensitive, is_demo AS isDemo
+        FROM screenshots
+        WHERE (:includeSensitive = 1 OR is_sensitive = 0)
+        ORDER BY captured_at_ms DESC
+        """,
+    )
+    suspend fun loadCleanupRows(includeSensitive: Boolean): List<CleanupScreenshotRow>
+
+    @Query(
+        """
+        SELECT id, thumbnail_path AS thumbnailPath, source_uri AS sourceUri,
+               media_status AS mediaStatus, indexing_status AS indexingStatus,
+               captured_at_ms AS capturedAtMs, content_date_ms AS contentDateMs,
+               dhash, phash, width, height, file_size_bytes AS fileSizeBytes,
+               is_favorite AS isFavorite, is_sensitive AS isSensitive, is_demo AS isDemo,
+               sha256, private_media_path AS privateMediaPath
+        FROM screenshots
+        WHERE (:includeSensitive = 1 OR is_sensitive = 0)
+        ORDER BY captured_at_ms DESC
+        """,
+    )
+    fun observeCleanupRows(includeSensitive: Boolean): Flow<List<CleanupScreenshotRow>>
+
+    @Query(
+        """
+        SELECT id, private_media_path AS privateMediaPath, source_uri AS sourceUri
+        FROM screenshots
+        WHERE indexing_status = 'INDEXED' AND (dhash IS NULL OR phash IS NULL)
+        """,
+    )
+    suspend fun findRowsMissingHashes(): List<CleanupHashSourceRow>
+
+    @Query("UPDATE screenshots SET dhash = :dhash, phash = :phash WHERE id = :id")
+    suspend fun updatePerceptualHashes(id: String, dhash: Long, phash: Long)
+
+    @Transaction
+    suspend fun replaceActiveGroups(groups: List<DuplicateGroupEntity>, members: List<DuplicateGroupMemberCrossRef>) {
+        deleteActiveGroups()
+        if (groups.isNotEmpty()) insertGroups(groups)
         if (members.isNotEmpty()) insertMembers(members)
     }
 }

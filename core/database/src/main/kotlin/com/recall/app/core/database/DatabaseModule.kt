@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.recall.app.core.database.dao.CollectionDao
+import com.recall.app.core.database.dao.DuplicateDao
 import com.recall.app.core.database.dao.MemoryClusterDao
 import com.recall.app.core.database.dao.ReminderDao
 import com.recall.app.core.database.dao.ScreenshotDao
@@ -65,4 +66,7 @@ object DatabaseModule {
 
     @Provides
     fun provideMemoryClusterDao(db: RecallDatabase): MemoryClusterDao = db.memoryClusterDao()
+
+    @Provides
+    fun provideDuplicateDao(db: RecallDatabase): DuplicateDao = db.duplicateDao()
 }

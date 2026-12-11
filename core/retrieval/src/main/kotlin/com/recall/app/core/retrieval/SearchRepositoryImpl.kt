@@ -13,6 +13,7 @@ import com.recall.app.core.database.entity.ExtractedEntityRow
 import com.recall.app.core.model.AppError
 import com.recall.app.core.model.AppResult
 import com.recall.app.core.model.AskRecallEngine
+import com.recall.app.core.model.DuplicateRepository
 import com.recall.app.core.model.IndexingStatus
 import com.recall.app.core.model.MediaStatus
 import com.recall.app.core.model.MemoryGraphRepository
@@ -358,4 +359,8 @@ abstract class RetrievalModule {
     @Binds
     @Singleton
     abstract fun bindMemoryGraphRepository(impl: MemoryGraphRepositoryImpl): MemoryGraphRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindDuplicateRepository(impl: DuplicateRepositoryImpl): DuplicateRepository
 }

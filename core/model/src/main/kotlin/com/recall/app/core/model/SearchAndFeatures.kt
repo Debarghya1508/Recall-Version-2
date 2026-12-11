@@ -126,3 +126,40 @@ data class CollectionWithCount(
     val isSensitiveMasked: Boolean,
     val itemCount: Int,
 )
+
+enum class CleanupGroupType {
+    EXACT_DUPLICATE,
+    NEAR_DUPLICATE,
+}
+
+data class CleanupCandidateItem(
+    val screenshot: ScreenshotSummary,
+    val fileSizeBytes: Long,
+    val width: Int,
+    val height: Int,
+    val resolutionLabel: String,
+    val isRecommendedKeep: Boolean,
+    val similarityScore: Float,
+)
+
+data class DuplicateCluster(
+    val id: String,
+    val groupType: CleanupGroupType,
+    val reasonSummary: String,
+    val items: List<CleanupCandidateItem>,
+    val potentialSavingsBytes: Long,
+)
+
+data class ClutterItem(
+    val screenshot: ScreenshotSummary,
+    val reason: String,
+    val ageLabel: String,
+    val fileSizeBytes: Long,
+)
+
+data class CleanupOverview(
+    val exactGroups: List<DuplicateCluster>,
+    val nearDuplicateGroups: List<DuplicateCluster>,
+    val clutterItems: List<ClutterItem>,
+    val totalReclaimableBytes: Long,
+)

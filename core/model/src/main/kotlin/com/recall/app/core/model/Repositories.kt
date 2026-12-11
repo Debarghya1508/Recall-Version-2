@@ -83,3 +83,13 @@ interface MemoryGraphRepository {
 
     suspend fun removeScreenshotFromCluster(clusterId: String, screenshotId: String): AppResult<Unit>
 }
+
+interface DuplicateRepository {
+    fun observeCleanupOverview(includeSensitive: Boolean): Flow<CleanupOverview>
+
+    suspend fun scanDuplicatesAndClutter(includeSensitive: Boolean): AppResult<Int>
+
+    suspend fun dismissGroup(groupId: String): AppResult<Unit>
+
+    suspend fun markDeleteCandidates(ids: List<String>, deleteSystemMedia: Boolean): AppResult<CleanupResult>
+}

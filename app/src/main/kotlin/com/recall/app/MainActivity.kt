@@ -330,7 +330,10 @@ private fun RecallNavHost(navController: androidx.navigation.NavHostController, 
             )
         }
         composable<RecallRoute.RecallClean> {
-            RecallCleanScreen(onBack = { navController.popBackStack() })
+            RecallCleanScreen(
+                onBack = { navController.popBackStack() },
+                onOpenScreenshot = { id -> navController.navigate(RecallRoute.LensDetail(id)) },
+            )
         }
         composable<RecallRoute.Settings> {
             SettingsScreen(
