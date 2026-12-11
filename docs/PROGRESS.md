@@ -36,14 +36,14 @@
   - **Enhanced Retrieval & Spend Insights:** Bounded Damerau-Levenshtein typo tolerance (`"indgo" -> IndiGo`), scrollable filter & sort chips (`All Media`, `QR & Barcodes`, `Visual / Objects`, `Favorites`, `Amount ↓`), and `SpendAnalyticsEngine` powering `Ask Recall`'s offline **`SpendAnalyticsCard`** (`30d` / `90d` / `365d` totals, category chips, monthly trend).
   - **AES-256-GCM Private Vault, Batch UX & Home Widget:** App-private encrypted `vault/` storage (`VaultAndBatchRepositoryImpl` via Keystore AES-GCM + RAM-only Lens decryption + opt-in `MediaStore.createDeleteRequest` original removal, cleared cleanly in `wipeAllIndexData`), Home long-press multi-select (`Star` / `Sensitive` / `Remove`), and `RecallSearchWidgetProvider` deep-linking directly into `Search` and `Ask Recall`.
   - **Room Schema `v1 -> v2` (`MIGRATION_1_2`):** Added `visual_tags`, `dominant_colors`, `color_signature`, `is_vaulted`, `vault_encrypted_path` to `screenshots` and `visual_tokens` to `screenshot_fts`.
-- **Full Post-Edit Build, Static Checks & Unit Tests (`task-3194`):**
-  - `.\gradlew.bat ktlintCheck detekt :core:model:test testDebugUnitTest compileDebugAndroidTestKotlin :app:assembleRelease :app:bundleRelease lintDebug --no-daemon` -> **`BUILD SUCCESSFUL`** (exit `0`, `2214` tasks, `5m 29s`).
-  - **`101` unit & Robolectric tests across `45` suites (`0` failures, `0` skipped, `0` errors)** — adds `VisualAndBarcodeEnhancementsTest`, `EnhancedRetrievalTest`, and `VaultFileCodecTest`.
-- **Instrumentation Schema & Migration Gate (API 36 `recall_api36_ps16k`):**
-  - `.\gradlew.bat :core:database:connectedDebugAndroidTest :core:database:ktlintCheck :core:database:detekt --no-daemon` -> **`3/3` instrumentation tests passed (`0` failures, `52s`)**, verifying real SQLite `MIGRATION_1_2` across all 16 tables + `@Fts4`.
-- **Power Pack Release Artifacts & 16 KB ELF Audit:**
-  - `app-release.aab`: **`81.73 MB`** (`85,702,631` bytes); compressed `arm64-v8a` single-ABI estimate **`~39.13 MB`** (`assets 24.28 MB + dex 2.64 MB + arm64 12.20 MB`), within `< 60 MB` Play download target.
-  - `app-release-unsigned.apk`: **`149.15 MB`** (`156,396,916` bytes universal R8 release APK).
+- **Instrumentation Schema, AI & Benchmark Gate (`OPPO CPH2737`, `arm64-v8a`, SDK 36 & API 36 Emulator):**
+  - Caught and fixed a physical-device fuzzy-matching allocation regression in [LexicalScorer.kt](../core/retrieval/src/main/kotlin/com/recall/app/core/retrieval/LexicalScorer.kt) (`2,850 ms` -> `< 1,500 ms` budget via single-pass TF matrix and sparse-only zero-allocation edit distance).
+  - `.\gradlew.bat ktlintCheck detekt :core:model:test testDebugUnitTest :core:database:connectedDebugAndroidTest :core:ai:connectedDebugAndroidTest :core:retrieval:connectedDebugAndroidTest :app:assembleRelease :app:bundleRelease lintDebug --no-daemon` -> **`BUILD SUCCESSFUL`** (exit `0`, `2140` tasks, `4m 11s`):
+    - **`101` unit & Robolectric tests across `45` suites (`0` failures, `0` skipped)**
+    - **`5` physical `OPPO CPH2737` instrumentation tests across `3` suites (`0` failures)**: `LiteRtTextEmbedderTest` (`1/1`, `1.692s`), `ScreenshotDaoTest` incl. `MIGRATION_1_2` (`3/3`, `1.744s`), `HybridSearchBenchmarkTest` (`1/1`, `9.241s`).
+- **Physical `OPPO CPH2737` R8 Cold Start & Release Artifacts:**
+  - `app-release.aab`: **`81.73 MB`** (`85,702,284` bytes); compressed `arm64-v8a` single-ABI estimate **`~39.13 MB`**, within `< 60 MB` Play download target.
+  - Physical **`OPPO CPH2737`** R8 cold start: **`894 ms`** (`WaitTime: 953 ms`), **`TOTAL PSS: 94,596 KB` (`~92.4 MB`)**, zero app crashes.
   - All **12** 64-bit ELF64 `.so` libraries (`arm64-v8a` & `x86_64`, including `libbarhopper_v3.so` & `libmlkitcommonpipeline.so`) verified **`min_p_align = 0x4000`**.
   - Merged release `AndroidManifest.xml`: zero `INTERNET`, `ACCESS_NETWORK_STATE`, or `USE_EXACT_ALARM`.
 - **Live R8 Walkthrough on API 36 16 KB Emulator (`emulator-5554`):**

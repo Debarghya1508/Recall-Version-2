@@ -19,50 +19,112 @@ object LexicalScorer {
         val visualTokensText: String = "",
     )
 
-    private val splitRegex = Regex("""[^\p{L}\p{N}]+""")
     private const val K1 = 1.2
     private const val B = 0.75
+    private const val SPARSE_DIRECT_DF_CUTOFF = 3
+    private const val MAX_FUZZY_TOKEN_LEN = 64
 
     fun scoreAll(terms: List<String>, phraseQuery: String, documents: List<LexicalDocument>): Map<String, Double> {
         if (terms.isEmpty() || documents.isEmpty()) return emptyMap()
 
-        val tokenizedDocs = documents.map { doc ->
-            TokenizedDoc(
-                id = doc.id,
-                bodyCounts = countTerms(doc.bodyText),
-                topCounts = countTerms(doc.topBlocksText),
-                entityCounts = countTerms(doc.entityTokensText),
-                labelCounts = countTerms(doc.collectionLabelsText),
-                visualCounts = countTerms(doc.visualTokensText),
-                normalizedBodyLower = doc.bodyText.lowercase(Locale.ROOT),
-            )
-        }
+        val lowerTerms = Array(terms.size) { terms[it].lowercase(Locale.ROOT) }
+        val tokenizedDocs = documents.map(::tokenizeDoc)
+        val avgLen = tokenizedDocs.sumOf { it.effectiveLength } / tokenizedDocs.size.coerceAtLeast(1)
+        val safeAvgLen = avgLen.coerceAtLeast(1.0)
 
-        val avgLen = tokenizedDocs
-            .map { it.effectiveLength }
-            .average()
-            .coerceAtLeast(1.0)
+        // Single-pass TF matrix avoids duplicate TF computation between DF calculation and BM25 scoring.
+        val tfMatrix = Array(tokenizedDocs.size) { DoubleArray(lowerTerms.size) }
+        val df = populateDirectTfMatrix(tokenizedDocs, lowerTerms, tfMatrix)
+        applySparseFuzzyMatches(tokenizedDocs, lowerTerms, tfMatrix, df)
+
+        return computeBm25Scores(
+            tokenizedDocs = tokenizedDocs,
+            lowerTerms = lowerTerms,
+            tfMatrix = tfMatrix,
+            df = df,
+            avgLen = safeAvgLen,
+            phraseQuery = phraseQuery,
+        )
+    }
+
+    private fun tokenizeDoc(doc: LexicalDocument): TokenizedDoc = TokenizedDoc(
+        id = doc.id,
+        bodyCounts = countTerms(doc.bodyText),
+        topCounts = countTerms(doc.topBlocksText),
+        entityCounts = countTerms(doc.entityTokensText),
+        labelCounts = countTerms(doc.collectionLabelsText),
+        visualCounts = countTerms(doc.visualTokensText),
+        normalizedBodyLower = doc.bodyText.lowercase(Locale.ROOT),
+    )
+
+    private fun populateDirectTfMatrix(
+        docs: List<TokenizedDoc>,
+        lowerTerms: Array<String>,
+        tfMatrix: Array<DoubleArray>,
+    ): IntArray {
+        val df = IntArray(lowerTerms.size)
+        for (d in docs.indices) {
+            val doc = docs[d]
+            val rowTf = tfMatrix[d]
+            for (t in lowerTerms.indices) {
+                val direct = doc.directTf(lowerTerms[t])
+                rowTf[t] = direct
+                if (direct > 0.0) df[t]++
+            }
+        }
+        return df
+    }
+
+    private fun applySparseFuzzyMatches(
+        docs: List<TokenizedDoc>,
+        lowerTerms: Array<String>,
+        tfMatrix: Array<DoubleArray>,
+        df: IntArray,
+    ) {
+        var scratchPrev: IntArray? = null
+        var scratchCurr: IntArray? = null
+        for (t in lowerTerms.indices) {
+            val term = lowerTerms[t]
+            if (term.length !in 4..MAX_FUZZY_TOKEN_LEN || df[t] >= SPARSE_DIRECT_DF_CUTOFF) continue
+            val prev = scratchPrev ?: IntArray(MAX_FUZZY_TOKEN_LEN + 1).also { scratchPrev = it }
+            val curr = scratchCurr ?: IntArray(MAX_FUZZY_TOKEN_LEN + 1).also { scratchCurr = it }
+            for (d in docs.indices) {
+                if (tfMatrix[d][t] > 0.0) continue
+                val fuzzy = docs[d].fuzzyTf(term, prev, curr)
+                if (fuzzy > 0.0) {
+                    tfMatrix[d][t] = fuzzy
+                    df[t]++
+                }
+            }
+        }
+    }
+
+    private fun computeBm25Scores(
+        tokenizedDocs: List<TokenizedDoc>,
+        lowerTerms: Array<String>,
+        tfMatrix: Array<DoubleArray>,
+        df: IntArray,
+        avgLen: Double,
+        phraseQuery: String,
+    ): Map<String, Double> {
         val totalDocs = tokenizedDocs.size
-
-        val idfByTerm = terms.associateWith { term ->
-            val lower = term.lowercase(Locale.ROOT)
-            val df = tokenizedDocs.count { doc -> doc.containsTerm(lower) }
-            ln(1.0 + (totalDocs - df + 0.5) / (df + 0.5))
+        val idf = DoubleArray(lowerTerms.size) { t ->
+            ln(1.0 + (totalDocs - df[t] + 0.5) / (df[t] + 0.5))
         }
-
         val normalizedPhrase = phraseQuery.trim().lowercase(Locale.ROOT)
-        val hasMultiTermPhrase = terms.size >= 2 && normalizedPhrase.length >= 5
+        val hasMultiTermPhrase = lowerTerms.size >= 2 && normalizedPhrase.length >= 5
 
-        val scores = HashMap<String, Double>(tokenizedDocs.size)
-        for (doc in tokenizedDocs) {
+        val scores = HashMap<String, Double>(totalDocs)
+        for (d in tokenizedDocs.indices) {
+            val doc = tokenizedDocs[d]
+            val rowTf = tfMatrix[d]
+            val normLenRatio = doc.effectiveLength / avgLen
             var score = 0.0
-            for (term in terms) {
-                val lower = term.lowercase(Locale.ROOT)
-                val weightedTf = doc.weightedTf(lower)
+            for (t in lowerTerms.indices) {
+                val weightedTf = rowTf[t]
                 if (weightedTf > 0.0) {
-                    val idf = idfByTerm[term] ?: 0.0
-                    val denom = weightedTf + K1 * (1.0 - B + B * (doc.effectiveLength / avgLen))
-                    score += idf * ((weightedTf * (K1 + 1.0)) / denom.coerceAtLeast(0.01))
+                    val denom = weightedTf + K1 * (1.0 - B + B * normLenRatio)
+                    score += idf[t] * ((weightedTf * (K1 + 1.0)) / denom.coerceAtLeast(0.01))
                 }
             }
             if (score > 0.0 && hasMultiTermPhrase && doc.normalizedBodyLower.contains(normalizedPhrase)) {
@@ -78,10 +140,20 @@ object LexicalScorer {
     private fun countTerms(text: String): Map<String, Int> {
         if (text.isBlank()) return emptyMap()
         val counts = HashMap<String, Int>()
-        text.lowercase(Locale.ROOT)
-            .split(splitRegex)
-            .filter { it.isNotBlank() }
-            .forEach { token -> counts[token] = (counts[token] ?: 0) + 1 }
+        var tokenStart = -1
+        for (i in text.indices) {
+            if (Character.isLetterOrDigit(text[i])) {
+                if (tokenStart < 0) tokenStart = i
+            } else if (tokenStart >= 0) {
+                val token = text.substring(tokenStart, i).lowercase(Locale.ROOT)
+                counts[token] = (counts[token] ?: 0) + 1
+                tokenStart = -1
+            }
+        }
+        if (tokenStart >= 0) {
+            val token = text.substring(tokenStart).lowercase(Locale.ROOT)
+            counts[token] = (counts[token] ?: 0) + 1
+        }
         return counts
     }
 
@@ -102,31 +174,40 @@ object LexicalScorer {
                 visualCounts.values.sum() * 1.4
             ).coerceAtLeast(1.0)
 
-        fun containsTerm(term: String): Boolean = weightedTf(term) > 0.0
-
-        fun weightedTf(term: String): Double {
+        fun directTf(term: String): Double {
             val exactBody = (bodyCounts[term] ?: 0) * 1.0 + prefixMatches(bodyCounts, term) * 0.45
             val topTf = (topCounts[term] ?: 0) * 1.3
             val entityTf = (entityCounts[term] ?: 0) * 2.0
             val labelTf = (labelCounts[term] ?: 0) * 1.2
             val visualTf = (visualCounts[term] ?: 0) * 1.4 + prefixMatches(visualCounts, term) * 0.6
-            val direct = exactBody + topTf + entityTf + labelTf + visualTf
-            if (direct > 0.0) return direct
-            return (fuzzyMatches(bodyCounts, term) + fuzzyMatches(entityCounts, term)) * 0.38
+            return exactBody + topTf + entityTf + labelTf + visualTf
         }
+
+        fun fuzzyTf(term: String, scratchPrev: IntArray, scratchCurr: IntArray): Double = (
+            fuzzyMatches(bodyCounts, term, scratchPrev, scratchCurr) +
+                fuzzyMatches(entityCounts, term, scratchPrev, scratchCurr)
+            ) * 0.38
 
         private fun prefixMatches(counts: Map<String, Int>, term: String): Int {
             if (term.length < 4 || counts.containsKey(term)) return 0
             return counts.entries.sumOf { (k, v) -> if (k.startsWith(term)) v else 0 }
         }
 
-        private fun fuzzyMatches(counts: Map<String, Int>, term: String): Int {
-            if (term.length < 4 || counts.isEmpty()) return 0
+        private fun fuzzyMatches(
+            counts: Map<String, Int>,
+            term: String,
+            scratchPrev: IntArray,
+            scratchCurr: IntArray,
+        ): Int {
+            if (counts.isEmpty()) return 0
             val maxDist = if (term.length >= 7) 2 else 1
             var hits = 0
             for ((token, count) in counts) {
-                if (token.length >= 4 && abs(token.length - term.length) <= maxDist && token[0] == term[0]) {
-                    if (editDistanceBounded(term, token, maxDist) <= maxDist) {
+                if (token.length in 4..MAX_FUZZY_TOKEN_LEN &&
+                    abs(token.length - term.length) <= maxDist &&
+                    token[0] == term[0]
+                ) {
+                    if (editDistanceBounded(term, token, maxDist, scratchPrev, scratchCurr) <= maxDist) {
                         hits += count
                     }
                 }
@@ -135,11 +216,18 @@ object LexicalScorer {
         }
     }
 
-    internal fun editDistanceBounded(a: String, b: String, maxDist: Int): Int {
+    internal fun editDistanceBounded(
+        a: String,
+        b: String,
+        maxDist: Int,
+        prevBuf: IntArray = IntArray(b.length + 1),
+        currBuf: IntArray = IntArray(b.length + 1),
+    ): Int {
         if (a == b) return 0
         if (abs(a.length - b.length) > maxDist) return maxDist + 1
-        var prev = IntArray(b.length + 1) { it }
-        var curr = IntArray(b.length + 1)
+        var prev = prevBuf
+        var curr = currBuf
+        for (j in 0..b.length) prev[j] = j
         for (i in 1..a.length) {
             curr[0] = i
             var rowMin = curr[0]

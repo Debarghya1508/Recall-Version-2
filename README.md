@@ -26,7 +26,7 @@ Recall is a privacy-first, commercial-grade Android productivity application dev
 
 - **Current Milestone:** **v1.1 Power Pack — Complete & Verified**
 - **Release Bundle:** R8-minified `app-release.aab` (`81.73 MB`, single `arm64-v8a` compressed payload `~39.13 MB`), all **12** 64-bit native `.so` libraries verified at **16 KB (`0x4000`) ELF `PT_LOAD` alignment**.
-- **Automated Verification:** `101/101` JVM & Robolectric tests across `45` suites passing + `3/3` `:core:database` instrumentation tests (Room `v1 -> v2` 16-table SQLite migration) on API 36 emulator; `ktlintCheck`, `detekt`, `lintDebug`, `assembleRelease`, and `bundleRelease` green. See [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md), [docs/PROGRESS.md](docs/PROGRESS.md), and [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
+- **Automated Verification:** `101/101` JVM & Robolectric tests across `45` suites passing + `5/5` instrumentation tests across 3 suites on physical `OPPO CPH2737` (Room `v1 -> v2` migration, LiteRT ARM64 embedding, 1,000-item hybrid benchmark); `ktlintCheck`, `detekt`, `lintDebug`, `assembleRelease`, and `bundleRelease` green. See [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md), [docs/PROGRESS.md](docs/PROGRESS.md), and [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
 
 ---
 
