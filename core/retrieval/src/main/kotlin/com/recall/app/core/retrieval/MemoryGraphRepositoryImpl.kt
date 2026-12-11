@@ -7,6 +7,7 @@ import com.recall.app.core.database.VectorBlobCodec
 import com.recall.app.core.database.dao.MemoryClusterDao
 import com.recall.app.core.database.dao.MemoryNodeRow
 import com.recall.app.core.database.dao.SearchDao
+import com.recall.app.core.database.dao.VaultAndBatchDao
 import com.recall.app.core.database.entity.MemoryClusterEntity
 import com.recall.app.core.database.entity.MemoryClusterMemberCrossRef
 import com.recall.app.core.database.entity.RejectedMemoryPairEntity
@@ -32,6 +33,7 @@ import kotlinx.coroutines.withContext
 class MemoryGraphRepositoryImpl @Inject constructor(
     private val memoryClusterDao: MemoryClusterDao,
     private val searchDao: SearchDao,
+    private val vaultAndBatchDao: VaultAndBatchDao,
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
@@ -214,12 +216,21 @@ class MemoryGraphRepositoryImpl @Inject constructor(
     private suspend fun buildGraphNodes(nodes: List<MemoryNodeRow>): List<MemoryGraphNode> {
         val ids = nodes.map { it.id }
         val docsById = mutableMapOf<String, String>()
+        val visualTagsByShot = mutableMapOf<String, Set<String>>()
         val entitiesByShot = mutableMapOf<String, List<com.recall.app.core.database.entity.ExtractedEntityRow>>()
         val catsByShot = mutableMapOf<String, Set<String>>()
+        val colorSigByShot = vaultAndBatchDao.findVisualSignatures(includeSensitive = false)
+            .associate { it.id to it.colorSignature }
 
         ids.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
             searchDao.loadSearchCandidates(chunk, includeSensitive = false)
-                .forEach { docsById[it.id] = it.normalizedText }
+                .forEach { row ->
+                    docsById[row.id] = row.normalizedText
+                    visualTagsByShot[row.id] = row.visualTags
+                        .split(',')
+                        .mapNotNull { it.trim().lowercase(Locale.ROOT).takeIf(String::isNotEmpty) }
+                        .toSet()
+                }
             searchDao.loadEntitiesForScreenshots(chunk)
                 .groupBy { it.screenshotId }
                 .forEach { (k, v) -> entitiesByShot[k] = v }
@@ -255,6 +266,8 @@ class MemoryGraphRepositoryImpl @Inject constructor(
                 organizations = orgs,
                 topicTokens = MemoryGraphEngine.extractTopicTokens(text),
                 normalizedEmbedding = docLevelEmbeddings[row.id],
+                visualTags = visualTagsByShot[row.id].orEmpty(),
+                colorSignature = colorSigByShot[row.id],
             )
         }
     }

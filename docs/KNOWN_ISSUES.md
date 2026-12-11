@@ -1,6 +1,6 @@
 # Known Issues, Technical Debt & Unresolved Questions — Recall
 
-> **Last Updated:** 2026-12-11 (Post-v1.2.0 Physical ARM64 Hardware Verification on OPPO CPH2737)  
+> **Last Updated:** 2026-12-11 (Post-v1.3.0 Physical ARM64 Hardware Verification on OPPO CPH2737)  
 > **Related Docs:** [DECISIONS.md](DECISIONS.md) | [PROGRESS.md](PROGRESS.md)
 
 ---
@@ -32,7 +32,7 @@
 
 ## 3. Open Technical Questions to Resolve via Experiments
 
-1. **`Q-001` (v1.2.0 Physical ARM64 Hardware Verified):** Full R8-minified `v1.2.0` (`versionCode = 2`) `app-release.aab` measures **`82.38 MB`** (`86,382,371` bytes) with **`~39.75 MB`** compressed `arm64-v8a` payload and all **12** 64-bit `.so` files verified at **`0x4000`**. On physical **OPPO CPH2737** (`arm64-v8a`, SDK 36), all **5/5** instrumentation tests (`LiteRtTextEmbedderTest`, `ScreenshotDaoTest` incl. `MIGRATION_1_2`, and `HybridSearchBenchmarkTest`) passed, `v1.2.0` R8 cold start measured **`756 ms`**, and active-ingestion `Native Heap` dropped cleanly from `1.68 GB` to **`291,992 KB`** with zero `JpegOal` decoder errors.
+1. **`Q-001` (v1.3.0 Physical ARM64 Hardware Verified):** Full R8-minified `v1.3.0` (`versionCode = 3`) `app-release.aab` measures **`82.39 MB`** (`86,396,938` bytes) with `arm64-v8a`-filtered bundle entries at **`45.07 MB`** incl. metadata (`base/assets 24.28 + base/dex 2.86 + base/lib/arm64-v8a 12.20 + base/res 0.15 MB`). On physical **OPPO CPH2737** (`arm64-v8a`, SDK 36), all **5/5** instrumentation tests (`LiteRtTextEmbedderTest` `1.573s`, `ScreenshotDaoTest` `1.673s`, and `HybridSearchBenchmarkTest` `11.24s`) passed, and `v1.3.0` R8 cold start measured **`608 ms`** (`TOTAL PSS: 128,462 KB`, zero crashes). *(Earlier `v1.2.0` ingestion profiling also verified `Native Heap` reduction from `1.68 GB` to `291,992 KB` with zero `JpegOal` errors, and all 12 64-bit `.so` libraries at `0x4000`.)*
 2. **`Q-002` (Implemented & Photo Picker Verified):** `dHash`/`pHash` thresholds + `TXN_ID`/`AMOUNT`/`DATE` receipt guardrails passed Photo Picker integration (`receipt_orig.png` + `receipt_near_dup.jpg` grouped; distinct `UTR 998877665544` receipt excluded cleanly); larger personal-gallery corpus calibration remains ongoing in Play Testing.
 3. **`Q-003` (Verified on Host JVM, API 36 16 KB Emulator & Physical ARM64):** Host 10,000-vector scan (`6.66 ms` vec P95 / `9.45 ms` hybrid P95), API 36 16 KB emulator `HybridSearchBenchmarkTest` (`12.011s`), and physical **OPPO CPH2737** `HybridSearchBenchmarkTest` (**`7.489s`**) + `ScreenshotDaoTest` (**`0.183s` / `0.074s`**) all passed.
 4. **`Q-004` (Phase 14 Drafted / Hosting Pending):** Complete Privacy Policy authored in [PRIVACY_POLICY.md](PRIVACY_POLICY.md); operator must publish to a public HTTPS URL and populate the Play Console support email prior to store submission.

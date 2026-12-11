@@ -296,9 +296,11 @@ fun SearchResultsScreen(
                 preferContentDate = state.preferContentDate,
                 mediaFilter = state.mediaFilter,
                 sortOrder = state.sortOrder,
+                timeWindow = state.timeWindow,
                 onToggleDateMode = viewModel::toggleDateMode,
                 onSelectMediaFilter = viewModel::selectMediaFilter,
                 onSelectSortOrder = viewModel::selectSortOrder,
+                onSelectTimeWindow = viewModel::selectTimeWindow,
             )
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -373,9 +375,11 @@ private fun SearchResultsHeaderBar(
     preferContentDate: Boolean,
     mediaFilter: SearchMediaFilter,
     sortOrder: SearchSortOrder,
+    timeWindow: SearchTimeWindow,
     onToggleDateMode: (Boolean) -> Unit,
     onSelectMediaFilter: (SearchMediaFilter) -> Unit,
     onSelectSortOrder: (SearchSortOrder) -> Unit,
+    onSelectTimeWindow: (SearchTimeWindow) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -439,6 +443,30 @@ private fun SearchResultsHeaderBar(
                     onSelectSortOrder(next)
                 },
                 label = { Text("Amount ↓") },
+            )
+            FilterChip(
+                selected = timeWindow == SearchTimeWindow.LAST_7_DAYS,
+                onClick = {
+                    val next = if (timeWindow == SearchTimeWindow.LAST_7_DAYS) {
+                        SearchTimeWindow.ALL_TIME
+                    } else {
+                        SearchTimeWindow.LAST_7_DAYS
+                    }
+                    onSelectTimeWindow(next)
+                },
+                label = { Text("7 Days") },
+            )
+            FilterChip(
+                selected = timeWindow == SearchTimeWindow.LAST_30_DAYS,
+                onClick = {
+                    val next = if (timeWindow == SearchTimeWindow.LAST_30_DAYS) {
+                        SearchTimeWindow.ALL_TIME
+                    } else {
+                        SearchTimeWindow.LAST_30_DAYS
+                    }
+                    onSelectTimeWindow(next)
+                },
+                label = { Text("30 Days") },
             )
         }
     }

@@ -26,6 +26,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class SearchTimeWindow {
+    ALL_TIME,
+    LAST_7_DAYS,
+    LAST_30_DAYS,
+}
+
 @Immutable
 data class SearchResultCardUi(
     val screenshot: ScreenshotSummary,
@@ -41,6 +47,7 @@ data class SearchResultsUiState(
     val selectedCategoryId: String? = null,
     val mediaFilter: SearchMediaFilter = SearchMediaFilter.ALL,
     val sortOrder: SearchSortOrder = SearchSortOrder.RELEVANCE,
+    val timeWindow: SearchTimeWindow = SearchTimeWindow.ALL_TIME,
     val isLoading: Boolean = false,
     val results: List<SearchResultCardUi> = emptyList(),
     val emptyReason: SearchEmptyReason? = null,
@@ -77,7 +84,9 @@ class SearchResultsViewModel @Inject constructor(
     fun submitQuery(newQuery: String) {
         val trimmed = newQuery.trim()
         val state = _uiState.value
-        val hasStructuredFilter = state.selectedCategoryId != null || state.mediaFilter != SearchMediaFilter.ALL
+        val hasStructuredFilter = state.selectedCategoryId != null ||
+            state.mediaFilter != SearchMediaFilter.ALL ||
+            state.timeWindow != SearchTimeWindow.ALL_TIME
         if (trimmed.isEmpty() && !hasStructuredFilter) return
         _uiState.update { it.copy(query = trimmed) }
         if (trimmed.isNotEmpty()) {
@@ -118,6 +127,12 @@ class SearchResultsViewModel @Inject constructor(
         runSearch()
     }
 
+    fun selectTimeWindow(window: SearchTimeWindow) {
+        if (_uiState.value.timeWindow == window) return
+        _uiState.update { it.copy(timeWindow = window) }
+        runSearch()
+    }
+
     fun retry() {
         runSearch()
     }
@@ -133,6 +148,11 @@ class SearchResultsViewModel @Inject constructor(
             }.getOrDefault(false)
 
             val categoryFilter = snapshot.selectedCategoryId?.let(::setOf) ?: emptySet()
+            val dateFromMs = when (snapshot.timeWindow) {
+                SearchTimeWindow.ALL_TIME -> null
+                SearchTimeWindow.LAST_7_DAYS -> (timeProvider.nowEpochMs() - 7L * 86_400_000L).coerceAtLeast(0L)
+                SearchTimeWindow.LAST_30_DAYS -> (timeProvider.nowEpochMs() - 30L * 86_400_000L).coerceAtLeast(0L)
+            }
             when (
                 val result = searchRepository.search(
                     SearchQuery(
@@ -140,6 +160,7 @@ class SearchResultsViewModel @Inject constructor(
                         categoryFilter = categoryFilter,
                         includeSensitive = includeSensitive,
                         preferContentDate = snapshot.preferContentDate,
+                        dateFromMs = dateFromMs,
                         mediaFilter = snapshot.mediaFilter,
                         sortBy = snapshot.sortOrder,
                         limit = 50,

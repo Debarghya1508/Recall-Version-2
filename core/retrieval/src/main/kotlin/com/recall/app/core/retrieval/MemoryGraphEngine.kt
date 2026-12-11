@@ -1,5 +1,6 @@
 package com.recall.app.core.retrieval
 
+import com.recall.app.core.ai.DominantColorAnalyzer
 import com.recall.app.core.model.EntityType
 import com.recall.app.core.model.SmartCategory
 import java.nio.charset.StandardCharsets
@@ -15,7 +16,17 @@ internal data class MemoryGraphNode(
     val organizations: Set<String>,
     val topicTokens: Set<String>,
     val normalizedEmbedding: FloatArray?,
-)
+    val visualTags: Set<String> = emptySet(),
+    val colorSignature: ByteArray? = null,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is MemoryGraphNode) return false
+        return id == other.id && eventTimeMs == other.eventTimeMs
+    }
+
+    override fun hashCode(): Int = id.hashCode() * 31 + eventTimeMs.hashCode()
+}
 
 internal data class SuggestedMemoryCluster(
     val id: String,
@@ -39,10 +50,13 @@ internal object MemoryGraphEngine {
     private const val COMPATIBLE_CATEGORY_WEIGHT = 0.35f
     private const val SHARED_TOPIC_TIME_WEIGHT = 0.32f
     private const val SEMANTIC_TIME_WEIGHT = 0.30f
+    private const val VISUAL_STORY_WEIGHT = 0.68f
     private const val ORG_OR_CAT_HOURS_LIMIT = 72.0
     private const val TOPIC_HOURS_LIMIT = 96.0
     private const val SEMANTIC_HOURS_LIMIT = 168.0
+    private const val VISUAL_STORY_HOURS_LIMIT = 24.0
     private const val MIN_SEMANTIC_COSINE = 0.72f
+    private const val MIN_VISUAL_PALETTE_SIM = 0.85
     private const val HOURS_PER_MILLI = 3_600_000.0
 
     private val genericTopicStopwords = setOf(
@@ -52,7 +66,14 @@ internal object MemoryGraphEngine {
         "phone", "document", "details", "bank", "upi", "paytm", "phonepe", "gpay", "google",
     )
 
-    private val uniqueIdTypes = setOf(EntityType.PNR.name, EntityType.TXN_ID.name, EntityType.TRACKING_ID.name)
+    private val uniqueIdTypes = setOf(
+        EntityType.PNR.name,
+        EntityType.TXN_ID.name,
+        EntityType.TRACKING_ID.name,
+        EntityType.UPI_ID.name,
+        EntityType.QR_CODE.name,
+        EntityType.BARCODE.name,
+    )
 
     fun extractTopicTokens(normalizedText: String): Set<String> = normalizedText
         .lowercase(Locale.ROOT)
@@ -120,6 +141,11 @@ internal object MemoryGraphEngine {
         val cos = MemoryClusterMetadata.cosineSimilarity(a.normalizedEmbedding, b.normalizedEmbedding)
         if (dtHours <= SEMANTIC_HOURS_LIMIT && cos >= MIN_SEMANTIC_COSINE) {
             weight += SEMANTIC_TIME_WEIGHT
+        }
+        val colorSim = DominantColorAnalyzer.signatureSimilarity(a.colorSignature, b.colorSignature)
+        val sharedVisualCount = a.visualTags.count { it in b.visualTags }
+        if (dtHours <= VISUAL_STORY_HOURS_LIMIT && (colorSim >= MIN_VISUAL_PALETTE_SIM || sharedVisualCount >= 2)) {
+            weight += VISUAL_STORY_WEIGHT
         }
         return weight.coerceAtMost(1.0f)
     }
@@ -230,11 +256,13 @@ private object MemoryClusterMetadata {
     }
     fun inferClusterType(members: List<MemoryGraphNode>): String {
         val allCats = members.flatMap { it.categoryIds }.toSet()
+        val hasVisualAnchor = members.any { it.visualTags.isNotEmpty() && it.topicTokens.isEmpty() }
         return when {
             SmartCategory.TRAVEL.collectionId in allCats -> "TRIP"
             SmartCategory.SHOPPING.collectionId in allCats -> "SHOPPING"
             SmartCategory.CAREER_INTERNSHIPS.collectionId in allCats ||
                 SmartCategory.EDUCATION.collectionId in allCats -> "CAREER"
+            hasVisualAnchor -> "VISUAL_STORY"
             else -> "ACTIVITY"
         }
     }
@@ -253,14 +281,21 @@ private object MemoryClusterMetadata {
             .maxByOrNull { it.value }
             ?.key
             ?.replaceFirstChar { it.titlecase(Locale.ROOT) }
+        val topVisual = members.flatMap { it.visualTags }
+            .groupingBy { it }
+            .eachCount()
+            .maxByOrNull { it.value }
+            ?.key
+            ?.replaceFirstChar { it.titlecase(Locale.ROOT) }
 
         val suffix = when (clusterType) {
             "TRIP" -> "Trip"
             "SHOPPING" -> "Shopping"
             "CAREER" -> "Opportunities"
+            "VISUAL_STORY" -> "Moments"
             else -> "Memory"
         }
-        val anchor = topTopic ?: topOrg
+        val anchor = topTopic ?: topOrg ?: topVisual
         return if (anchor != null) "$anchor $suffix" else "$suffix Bundle (${members.size})"
     }
 

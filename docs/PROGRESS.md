@@ -1,6 +1,6 @@
 # Project Progress Log — Recall
 
-> **Current Phase:** v1.2.0 Production Hardening & LSH Duplicate Engine Complete (Built on Phases 0–14 + Power Pack)  
+> **Current Phase:** v1.3.0 Intelligence Upgrade Complete (`versionCode = 3`, Built on Phases 0–14 + Power Pack + v1.2.0 Scaling)  
 > **Last Updated:** 2026-12-11  
 > **Workspace:** `c:\Users\rikde\Desktop\recall v2`  
 > **GitHub Remote:** `https://github.com/Debarghya1508/Recall-Version-2`
@@ -29,7 +29,25 @@
 
 ---
 
-## 2. v1.2.0 (`ADR-027`) Verification Results (Observed)
+## 2. v1.3.0 (`ADR-028`) Verification Results (Observed)
+
+- **Intelligence, Memory Graph, Lens Export & Search Enhancements:**
+  - **Ask Recall v2 (`QaIntentClassifier.kt` + `AskRecallEngineImpl.kt` + `AskRecallScreen.kt`):** Added `isListQuery` multi-item QA digests across up to 5 screenshots, `HAS_QR_BARCODE` filtering, broadened spend totals, `WIFI_CONFIG` / `QR_CODE` / `BARCODE` intent routing, structured `WIFI:S:...;P:...` credential formatting, one-tap answer copy with `SnackbarHost`, and new starter chips (`"What is my Wi-Fi password?"`, `"List all my PNRs"`).
+  - **Connected Memories v2 (`MemoryGraphEngine.kt` + `MemoryGraphRepositoryImpl.kt`):** Added `UPI_ID` / `QR_CODE` / `BARCODE` edge matching and a `24h` `VISUAL_STORY_WEIGHT = 0.68f` visual-burst rule using `DominantColorAnalyzer.signatureSimilarity >= 0.85` or `>= 2` shared ML Kit `visualTags` to group even zero-text photos into `"<VisualTag> Moments"` `VISUAL_STORY` clusters.
+  - **Recall Lens Markdown Note Digest (`LensNoteDigestFormatter.kt` + `ScreenshotDetailLensScreen.kt`):** Added pure offline `.md` knowledge note generation (`Copy Note (.md)` and `Share Note`) inside Details view.
+  - **Search Time Windows, Home Sync & `v1.3.0` Release (`SearchResultsViewModel.kt` + `SearchScreens.kt` + `HomeScreen.kt` + `app/build.gradle.kts`):** Added `SearchTimeWindow` (`ALL_TIME`, `LAST_7_DAYS`, `LAST_30_DAYS`) filter chips, surfaced vaulted count & always-accessible top-bar `Sync` trigger in Home, and bumped `versionCode = 3` / `versionName = "1.3.0"`.
+- **Full v1.3.0 Gradle & Physical Hardware Gate (`OPPO CPH2737`, `arm64-v8a`, SDK 36):**
+  - `.\gradlew.bat ktlintCheck detekt :core:model:test testDebugUnitTest :core:database:connectedDebugAndroidTest :core:ai:connectedDebugAndroidTest :core:retrieval:connectedDebugAndroidTest :app:assembleRelease :app:bundleRelease lintDebug --no-daemon` -> **`BUILD SUCCESSFUL`** (exit `0`, `2140` tasks, `3m 45s`).
+  - **`110` unit & Robolectric tests across `46` suites (`0` failures, `0` skipped, `0` errors)**.
+  - **`5` physical `OPPO CPH2737` instrumentation tests across `3` suites (`0` failures)**: `LiteRtTextEmbedderTest` (`1/1`, `1.573s`), `ScreenshotDaoTest` incl. `MIGRATION_1_2` (`3/3`, `1.673s`), `HybridSearchBenchmarkTest` (`1/1`, `11.24s`).
+- **Release Bundle & Physical `OPPO CPH2737` Cold Start Profile:**
+  - `app-release.aab`: **`82.39 MB`** (`86,396,938` bytes across all 4 ABIs); `base/assets` `24.28 MB`, `base/dex` `2.86 MB`, `base/lib/arm64-v8a` `12.20 MB`, `base/res` `0.15 MB` (`arm64-v8a`-filtered bundle entries incl. metadata: `45.07 MB`).
+  - Merged release `AndroidManifest.xml`: `versionCode="3"`, **0** forbidden `<uses-permission>` declarations (`INTERNET`, `ACCESS_NETWORK_STATE`, `USE_EXACT_ALARM`).
+  - Physical **`OPPO CPH2737`** R8 cold start: **`608 ms`** (`WaitTime: 623 ms`), `TOTAL PSS: 128,462 KB` (`Java Heap: 12,332 KB`, `Native Heap: 53,656 KB`), **`0` app crashes**.
+
+---
+
+## 3. v1.2.0 (`ADR-027`) Verification Results (Observed)
 
 - **Duplicate Engine, Recall Clean UX & Production Hardening:**
   - **LSH Duplicate Engine (`DuplicateFinder.kt` + `DuplicateRepositoryImpl.kt`):** Replaced quadratic $O(N^2)$ pair scan with 8-band 16-bit LSH bucketing, EXIF-aware backfill decoding (`thumbnailPath` / `ImageDecoder`), `STRICT` / `BALANCED` / `BROAD` sensitivity tiers (`UserPreferencesRepository`), OCR/palette corroboration for recompressed/lightly cropped variants, `UPI_ID` / `QR_CODE` / `BARCODE` / `PHONE` & numeric OTP/order-ID conflict guardrails, and `Vaulted > Favorite > Entities > Resolution` keep-best ranking.
@@ -46,7 +64,7 @@
 
 ---
 
-## 3. Full Power Pack (`ADR-026`, v1.1) Baseline Results (Observed)
+## 4. Full Power Pack (`ADR-026`, v1.1) Baseline Results (Observed)
 
 - **Capabilities Shipped:**
   - **On-Device Vision AI & QR/Barcode Lens:** ML Kit Image Labeling (`17.0.9`) + Barcode/QR Scanning (`17.3.0`, extracting `QR_CODE`, `BARCODE`, `WIFI_CONFIG`, UPI/URL) + `DominantColorAnalyzer` HSV palette extraction + `chunk_index = -2` MiniLM visual vectors + `VisualSimilarityScorer` (**Find Similar** sheet in Recall Lens) + OCR `"Share"` action.

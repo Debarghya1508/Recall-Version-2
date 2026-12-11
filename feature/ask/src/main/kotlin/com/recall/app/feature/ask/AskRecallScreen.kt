@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -33,13 +34,18 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,11 +62,14 @@ import com.recall.app.core.ui.components.RecallTopBar
 import com.recall.app.core.ui.components.ScreenshotThumbnailBox
 import com.recall.app.core.ui.theme.RecallSpacing
 import com.recall.app.core.ui.theme.RecallThemeTokens
+import kotlinx.coroutines.launch
 
 private val starterQuestions = listOf(
     "How much did I pay for my train ticket?",
     "How much did I spend on travel?",
     "What is my PNR number?",
+    "What is my Wi-Fi password?",
+    "List all my PNRs",
     "When is the internship deadline?",
 )
 
@@ -72,9 +81,13 @@ fun AskRecallScreen(
     viewModel: AskRecallViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = { RecallTopBar(title = "Ask Recall") },
     ) { padding ->
         LazyColumn(
@@ -160,7 +173,18 @@ fun AskRecallScreen(
                 }
             } else if (response != null && !state.isSearching) {
                 item {
-                    QaAnswerCard(question = asked.orEmpty(), response = response)
+                    QaAnswerCard(
+                        question = asked.orEmpty(),
+                        response = response,
+                        onCopyAnswer = { text ->
+                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                as? android.content.ClipboardManager
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Recall Answer", text))
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Answer copied")
+                            }
+                        },
+                    )
                 }
 
                 if (response.citations.isNotEmpty()) {
@@ -228,7 +252,12 @@ private fun QuestionInputBar(
 }
 
 @Composable
-private fun QaAnswerCard(question: String, response: QaResponse, modifier: Modifier = Modifier) {
+private fun QaAnswerCard(
+    question: String,
+    response: QaResponse,
+    onCopyAnswer: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
@@ -254,6 +283,15 @@ private fun QaAnswerCard(question: String, response: QaResponse, modifier: Modif
                 )
                 Spacer(modifier = Modifier.width(RecallSpacing.sm))
                 ConfidenceBadge(confidence = response.confidence)
+                if (!response.fallbackOnly && !response.answerText.isNullOrBlank()) {
+                    IconButton(onClick = { onCopyAnswer(response.answerText.orEmpty()) }) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Copy answer",
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
 
             if (!response.fallbackOnly && response.answerText != null) {

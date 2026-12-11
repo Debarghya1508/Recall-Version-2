@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.EnhancedEncryption
 import androidx.compose.material.icons.filled.Favorite
@@ -451,6 +452,8 @@ private fun LensBottomPanel(
                     else -> DetailsTabContent(
                         detail = detail,
                         vaultBusy = vaultBusy,
+                        onCopyMarkdown = { md -> onCopyText(md) },
+                        onShareMarkdown = { md -> onShareText(md) },
                         onMoveToVault = onMoveToVault,
                         onFindSimilar = onFindSimilar,
                     )
@@ -565,6 +568,8 @@ private fun EntitiesTabContent(
 private fun DetailsTabContent(
     detail: ScreenshotDetail?,
     vaultBusy: Boolean,
+    onCopyMarkdown: (String) -> Unit,
+    onShareMarkdown: (String) -> Unit,
     onMoveToVault: () -> Unit,
     onFindSimilar: () -> Unit,
 ) {
@@ -603,7 +608,10 @@ private fun DetailsTabContent(
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(RecallSpacing.sm)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(RecallSpacing.xs),
+        ) {
             OutlinedButton(onClick = onFindSimilar) {
                 Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
@@ -621,6 +629,16 @@ private fun DetailsTabContent(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(if (vaultBusy) "Encrypting…" else "Move to Vault")
                 }
+            }
+            OutlinedButton(onClick = { onCopyMarkdown(LensNoteDigestFormatter.toMarkdown(detail)) }) {
+                Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Copy Note (.md)")
+            }
+            OutlinedButton(onClick = { onShareMarkdown(LensNoteDigestFormatter.toMarkdown(detail)) }) {
+                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Share Note")
             }
         }
     }

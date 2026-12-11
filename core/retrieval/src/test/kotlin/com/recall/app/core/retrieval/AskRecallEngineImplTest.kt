@@ -36,9 +36,9 @@ class AskRecallEngineImplTest {
         override fun e(tag: String, message: String, throwable: Throwable?) = Unit
     }
 
-    private class StubSearchRepo(private val provider: (Boolean) -> List<SearchResultItem>) : SearchRepository {
+    private class StubSearchRepo(private val provider: (SearchQuery) -> List<SearchResultItem>) : SearchRepository {
         override suspend fun search(query: SearchQuery): AppResult<SearchResponse> =
-            AppResult.Success(SearchResponse(results = provider(query.includeSensitive), emptyReason = null))
+            AppResult.Success(SearchResponse(results = provider(query), emptyReason = null))
 
         override suspend fun warmupVectorIndex(): AppResult<Unit> = AppResult.Success(Unit)
     }
@@ -144,12 +144,57 @@ class AskRecallEngineImplTest {
         val total = QaIntentClassifier.classify("How much did I spend on travel?")
         assertThat(total.intent).isEqualTo(QaIntent.AMOUNT_TOTAL)
 
+        val wifi = QaIntentClassifier.classify("What is my Wi-Fi password?")
+        assertThat(wifi.intent).isEqualTo(QaIntent.IDENTIFIER_LOOKUP)
+        assertThat(wifi.subtypeHint).isEqualTo(EntityType.WIFI_CONFIG)
+
         val pnr = QaIntentClassifier.classify("What is my PNR number?")
         assertThat(pnr.intent).isEqualTo(QaIntent.IDENTIFIER_LOOKUP)
         assertThat(pnr.subtypeHint).isEqualTo(EntityType.PNR)
 
+        val listPnr = QaIntentClassifier.classify("List all my PNRs")
+        assertThat(listPnr.isListQuery).isTrue()
+        assertThat(listPnr.subtypeHint).isEqualTo(EntityType.PNR)
+
         val deadline = QaIntentClassifier.classify("When is the internship deadline?")
         assertThat(deadline.intent).isEqualTo(QaIntent.DATE_DEADLINE)
+    }
+
+    @Test
+    fun `extracts formatted wifi credentials and multi-item identifier lists cleanly`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val dao = FakeQaSearchDao().apply {
+            blocks.add(SearchBlockRow("bw1", "w1", 0, "Guest WiFi Home5G"))
+            entities.add(
+                entityRow("ew1", "w1", EntityType.WIFI_CONFIG, "WIFI:S:Home5G;T:WPA;P:recall2026;;", "home5g", "bw1"),
+            )
+            blocks.add(SearchBlockRow("bp1", "p1", 0, "PNR XY88KZ"))
+            blocks.add(SearchBlockRow("bp2", "p2", 0, "PNR AB12CD"))
+            entities.add(entityRow("ep1", "p1", EntityType.PNR, "XY88KZ", "xy88kz", "bp1"))
+            entities.add(entityRow("ep2", "p2", EntityType.PNR, "AB12CD", "ab12cd", "bp2"))
+        }
+        val engine = AskRecallEngineImpl(
+            searchRepository = StubSearchRepo { q ->
+                if ("pnr" in q.rawText.lowercase()) {
+                    listOf(makeItem("p1", 0.9), makeItem("p2", 0.85))
+                } else {
+                    listOf(makeItem("w1", 0.9))
+                }
+            },
+            searchDao = dao,
+            logger = NoOpLogger(),
+            ioDispatcher = dispatcher,
+            defaultDispatcher = dispatcher,
+        )
+
+        val wifiAns = (engine.answer("What is my Wi-Fi password?", includeSensitive = false) as AppResult.Success).value
+        assertThat(wifiAns.fallbackOnly).isFalse()
+        assertThat(wifiAns.answerText).isEqualTo("Wi-Fi: Home5G • Password: recall2026")
+
+        val listAns = (engine.answer("List all my PNRs", includeSensitive = false) as AppResult.Success).value
+        assertThat(listAns.fallbackOnly).isFalse()
+        assertThat(listAns.answerText).contains("XY88KZ")
+        assertThat(listAns.answerText).contains("AB12CD")
     }
 
     @Test

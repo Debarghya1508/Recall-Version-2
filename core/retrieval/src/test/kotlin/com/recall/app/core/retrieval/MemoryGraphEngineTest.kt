@@ -111,4 +111,22 @@ class MemoryGraphEngineTest {
         )
         assertThat(suppressed).isEmpty()
     }
+
+    @Test
+    fun `clusters textless same-day photo moments via shared visual object tags`() {
+        val sunset1 = node("p1", hoursOffset = 1).copy(visualTags = setOf("sky", "sunset", "beach"))
+        val sunset2 = node("p2", hoursOffset = 3).copy(visualTags = setOf("sunset", "beach", "water"))
+        val isolated = node("p3", hoursOffset = 48).copy(visualTags = setOf("food", "plate"))
+
+        val clusters = MemoryGraphEngine.buildSuggestedClusters(
+            nodes = listOf(sunset1, sunset2, isolated),
+            rejectedPairs = emptySet(),
+            acceptedMemberSets = emptyList(),
+        )
+
+        assertThat(clusters).hasSize(1)
+        assertThat(clusters.first().clusterType).isEqualTo("VISUAL_STORY")
+        assertThat(clusters.first().memberIds).containsExactly("p1", "p2")
+        assertThat(clusters.first().title).contains("Moments")
+    }
 }

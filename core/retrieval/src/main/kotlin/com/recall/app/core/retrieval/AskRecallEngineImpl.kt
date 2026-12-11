@@ -50,6 +50,7 @@ class AskRecallEngineImpl @Inject constructor(
             SearchQuery(
                 rawText = classified.searchQueryText,
                 includeSensitive = includeSensitive,
+                mediaFilter = classified.mediaFilterHint,
                 limit = MAX_EVIDENCE_RESULTS,
             ),
         )
@@ -220,36 +221,100 @@ class AskRecallEngineImpl @Inject constructor(
         results: List<SearchResultItem>,
         ctx: HydratedQaContext,
     ): QaResponse {
-        val allowedTypes = classified.subtypeHint?.let { setOf(it.name) } ?: defaultIdTypes
-        for (item in results.take(3)) {
+        val allowedTypes = classified.subtypeHint?.let { hint ->
+            if (hint == EntityType.WIFI_CONFIG) setOf(hint.name, EntityType.QR_CODE.name) else setOf(hint.name)
+        } ?: defaultIdTypes
+        val hits = collectMatchingEntities(results, ctx, allowedTypes, maxShots = if (classified.isListQuery) 5 else 3)
+        if (hits.isEmpty()) {
+            return buildFallback(
+                intent = classified.intent,
+                results = results,
+                ctx = ctx,
+                explanation = "Couldn't confirm an exact identifier — inspect matching screenshots below.",
+            )
+        }
+        if (classified.isListQuery && hits.size >= 2) {
+            return buildIdentifierListResponse(classified.intent, hits, ctx)
+        }
+        val (item, match) = hits.first()
+        val formatted = formatEntityAnswer(match)
+        val snippet = findBlockSnippet(item.screenshot.id, match.blockId, ctx.blocksByShot) ?: match.rawValue
+        return QaResponse(
+            answerText = formatted,
+            confidence = parseConfidence(match.confidence),
+            citations = listOf(item),
+            fallbackOnly = false,
+            intent = classified.intent,
+            explanation = "Matched ${match.entityType} identifier from cited screenshot.",
+            evidenceList = listOf(
+                QaEvidence(
+                    screenshotId = item.screenshot.id,
+                    blockId = match.blockId,
+                    snippet = snippet,
+                    extractedValue = formatted,
+                ),
+            ),
+        )
+    }
+
+    private fun collectMatchingEntities(
+        results: List<SearchResultItem>,
+        ctx: HydratedQaContext,
+        allowedTypes: Set<String>,
+        maxShots: Int,
+    ): List<Pair<SearchResultItem, ExtractedEntityRow>> {
+        val seenValues = HashSet<String>()
+        val matches = mutableListOf<Pair<SearchResultItem, ExtractedEntityRow>>()
+        for (item in results.take(maxShots)) {
             val match = ctx.entitiesByShot[item.screenshot.id].orEmpty()
                 .firstOrNull { it.entityType in allowedTypes }
-            if (match != null) {
-                val snippet = findBlockSnippet(item.screenshot.id, match.blockId, ctx.blocksByShot) ?: match.rawValue
-                return QaResponse(
-                    answerText = match.rawValue,
-                    confidence = parseConfidence(match.confidence),
-                    citations = listOf(item),
-                    fallbackOnly = false,
-                    intent = classified.intent,
-                    explanation = "Matched ${match.entityType} identifier from cited screenshot.",
-                    evidenceList = listOf(
-                        QaEvidence(
-                            screenshotId = item.screenshot.id,
-                            blockId = match.blockId,
-                            snippet = snippet,
-                            extractedValue = match.rawValue,
-                        ),
-                    ),
-                )
+            if (match != null && seenValues.add(match.normalizedValue)) {
+                matches.add(item to match)
             }
         }
-        return buildFallback(
-            intent = classified.intent,
-            results = results,
-            ctx = ctx,
-            explanation = "Couldn't confirm an exact identifier — inspect matching screenshots below.",
+        return matches
+    }
+
+    private fun buildIdentifierListResponse(
+        intent: QaIntent,
+        hits: List<Pair<SearchResultItem, ExtractedEntityRow>>,
+        ctx: HydratedQaContext,
+    ): QaResponse {
+        val lines = hits.map { (_, entity) -> "• ${formatEntityAnswer(entity)}" }
+        val evidence = hits.map { (item, entity) ->
+            val snippet = findBlockSnippet(item.screenshot.id, entity.blockId, ctx.blocksByShot) ?: entity.rawValue
+            QaEvidence(
+                screenshotId = item.screenshot.id,
+                blockId = entity.blockId,
+                snippet = snippet,
+                extractedValue = formatEntityAnswer(entity),
+            )
+        }
+        return QaResponse(
+            answerText = lines.joinToString("\n"),
+            confidence = ConfidenceLevel.HIGH,
+            citations = hits.map { it.first },
+            fallbackOnly = false,
+            intent = intent,
+            explanation = "Extracted ${hits.size} distinct identifier entries from matching screenshots.",
+            evidenceList = evidence,
         )
+    }
+
+    private fun formatEntityAnswer(entity: ExtractedEntityRow): String {
+        if (entity.entityType != EntityType.WIFI_CONFIG.name) return entity.rawValue
+        val raw = entity.rawValue
+        val ssid = Regex(
+            """(?:S|SSID):([^;\n]+)""",
+            RegexOption.IGNORE_CASE,
+        ).find(raw)?.groupValues?.getOrNull(1)?.trim()
+        val pass = Regex("""(?:P|PASS|PASSWORD):([^;\n]+)""", RegexOption.IGNORE_CASE)
+            .find(raw)?.groupValues?.getOrNull(1)?.trim()
+        return if (!ssid.isNullOrBlank()) {
+            if (!pass.isNullOrBlank()) "Wi-Fi: $ssid • Password: $pass" else "Wi-Fi: $ssid"
+        } else {
+            raw
+        }
     }
 
     private fun handleContactLookup(
@@ -402,6 +467,9 @@ class AskRecallEngineImpl @Inject constructor(
             EntityType.TXN_ID.name,
             EntityType.UPI_ID.name,
             EntityType.TRACKING_ID.name,
+            EntityType.WIFI_CONFIG.name,
+            EntityType.QR_CODE.name,
+            EntityType.BARCODE.name,
         )
         val defaultContactTypes = setOf(
             EntityType.PHONE.name,

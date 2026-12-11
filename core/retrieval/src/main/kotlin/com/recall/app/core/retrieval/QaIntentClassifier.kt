@@ -2,12 +2,15 @@ package com.recall.app.core.retrieval
 
 import com.recall.app.core.model.EntityType
 import com.recall.app.core.model.QaIntent
+import com.recall.app.core.model.SearchMediaFilter
 import java.util.Locale
 
 internal data class ClassifiedQuestion(
     val intent: QaIntent,
     val searchQueryText: String,
     val subtypeHint: EntityType? = null,
+    val isListQuery: Boolean = false,
+    val mediaFilterHint: SearchMediaFilter = SearchMediaFilter.ALL,
 )
 
 /**
@@ -16,7 +19,7 @@ internal data class ClassifiedQuestion(
  */
 internal object QaIntentClassifier {
 
-    private val totalCues = listOf("spend", "spent", "total", "altogether", "overall", "sum")
+    private val totalCues = listOf("spend", "spent", "total", "altogether", "overall", "sum", "expenses")
     private val singleAmountCues = listOf("how much", "price", "cost", "fare", "amount", "fee", "bill", "paid")
     private val deadlineCues = listOf(
         "when ",
@@ -32,6 +35,7 @@ internal object QaIntentClassifier {
         "date of",
     )
     private val countCues = listOf("how many", "number of", "count of")
+    private val listCues = listOf("list ", "all my", "show all", "which ", "what bookings", "compare ")
 
     private val prefixRegex = Regex(
         """^(?:how\s+much\s+did\s+i\s+(?:pay|spend)\s+(?:for|on)|""" +
@@ -39,29 +43,42 @@ internal object QaIntentClassifier {
             """what\s+(?:was|is|are)\s+(?:my|the)\s+|""" +
             """when\s+(?:was|is|does)\s+(?:my|the)\s+|""" +
             """how\s+many\s+|can\s+you\s+tell\s+me\s+|tell\s+me\s+|""" +
-            """find\s+(?:my|the)\s+|show\s+(?:me\s+)?(?:my|the)\s+)""",
+            """list\s+(?:all\s+)?(?:my|the)\s+|""" +
+            """find\s+(?:all\s+)?(?:my|the)\s+|show\s+(?:me\s+)?(?:all\s+)?(?:my|the)\s+)""",
         RegexOption.IGNORE_CASE,
     )
 
-    private val stopFillers = setOf("my", "the", "a", "an", "please", "did", "was", "is", "are", "for", "on", "of")
+    private val stopFillers =
+        setOf("my", "the", "a", "an", "please", "did", "was", "is", "are", "for", "on", "of", "all")
 
     fun classify(rawQuestion: String): ClassifiedQuestion {
         val trimmed = rawQuestion.trim()
         val lower = trimmed.lowercase(Locale.ROOT)
         val intentAndHint = resolveIntent(lower)
         val stripped = stripQuestionFraming(trimmed)
+        val isList = listCues.any { it in lower }
+        val mediaHint = if (intentAndHint.second in setOf(EntityType.QR_CODE, EntityType.BARCODE)) {
+            SearchMediaFilter.HAS_QR_BARCODE
+        } else {
+            SearchMediaFilter.ALL
+        }
         return ClassifiedQuestion(
             intent = intentAndHint.first,
             searchQueryText = stripped.ifBlank { trimmed },
             subtypeHint = intentAndHint.second,
+            isListQuery = isList,
+            mediaFilterHint = mediaHint,
         )
     }
 
     private fun resolveIntent(lower: String): Pair<QaIntent, EntityType?> {
         val identifierHint = matchIdentifierHint(lower)
         val contactHint = matchContactHint(lower)
-        val isTotal = ("how much" in lower && totalCues.any { it in lower }) ||
-            ("total" in lower && ("paid" in lower || "spent" in lower || "spend" in lower || "expenses" in lower))
+        val hasTotalCue = totalCues.any { it in lower }
+        val isTotal = ("how much" in lower && hasTotalCue) ||
+            ("total" in lower && hasTotalCue) ||
+            ("spent on" in lower) ||
+            ("all expenses" in lower)
 
         return when {
             isTotal -> QaIntent.AMOUNT_TOTAL to EntityType.AMOUNT
@@ -86,9 +103,11 @@ internal object QaIntentClassifier {
         "tracking" to EntityType.TRACKING_ID,
         "awb" to EntityType.TRACKING_ID,
         "shipment" to EntityType.TRACKING_ID,
-        "wi-fi" to null,
-        "wifi" to null,
-        "password" to null,
+        "wi-fi" to EntityType.WIFI_CONFIG,
+        "wifi" to EntityType.WIFI_CONFIG,
+        "password" to EntityType.WIFI_CONFIG,
+        "qr" to EntityType.QR_CODE,
+        "barcode" to EntityType.BARCODE,
     )
 
     private fun matchIdentifierHint(lower: String): Pair<Boolean, EntityType?> {

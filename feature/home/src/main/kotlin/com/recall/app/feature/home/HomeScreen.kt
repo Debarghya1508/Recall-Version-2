@@ -95,6 +95,7 @@ data class HomeUiState(
     val activeJobsCount: Int = 0,
     val remindersCount: Int = 0,
     val clustersCount: Int = 0,
+    val vaultedCount: Int = 0,
     val autoImportEnabled: Boolean = true,
     val mediaAccessLevel: MediaAccessLevel = MediaAccessLevel.NONE,
     val recentScreenshots: List<ScreenshotSummary> = emptyList(),
@@ -150,6 +151,7 @@ class HomeViewModel @Inject constructor(
             activeJobsCount = jobs.size,
             remindersCount = reminders.size,
             clustersCount = clusters.size,
+            vaultedCount = screenshots.count { it.isVaulted },
             autoImportEnabled = prefs.autoImportScreenshots,
             mediaAccessLevel = access,
             selectedIds = selected,
@@ -220,14 +222,23 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun refreshAccessAndSyncIfAllowed() {
+    fun refreshAccessAndSyncIfAllowed(showFeedback: Boolean = false) {
         val level = mediaAutoSyncManager.currentAccessLevel()
         accessLevelFlow.value = level
         if (level != MediaAccessLevel.NONE) {
             viewModelScope.launch {
                 mediaAutoSyncManager.ensureAutoSyncScheduled()
-                mediaAutoSyncManager.syncNow()
+                val res = mediaAutoSyncManager.syncNow()
+                if (showFeedback) {
+                    statusMessageFlow.value = when (res) {
+                        is com.recall.app.core.model.AppResult.Success ->
+                            "Synced ${res.value.scannedCount} • ${res.value.newlyQueuedCount} new"
+                        is com.recall.app.core.model.AppResult.Failure -> res.error.message
+                    }
+                }
             }
+        } else if (showFeedback) {
+            statusMessageFlow.value = "Allow photo access or open Import to sync."
         }
     }
 
@@ -288,10 +299,19 @@ fun HomeScreen(
             CenterAlignedTopAppBar(
                 title = { Text("Recall", style = MaterialTheme.typography.headlineSmall) },
                 actions = {
-                    if (state.activeJobsCount > 0) {
-                        IconButton(onClick = onOpenIndexing) {
-                            Icon(Icons.Default.Sync, contentDescription = "Indexing queue")
-                        }
+                    IconButton(
+                        onClick = {
+                            if (state.activeJobsCount > 0) {
+                                onOpenIndexing()
+                            } else {
+                                viewModel.refreshAccessAndSyncIfAllowed(showFeedback = true)
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Sync,
+                            contentDescription = if (state.activeJobsCount > 0) "Indexing queue" else "Sync library",
+                        )
                     }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Default.Settings, contentDescription = "Settings")

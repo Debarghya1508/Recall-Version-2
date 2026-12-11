@@ -98,6 +98,10 @@ class SearchResultsViewModelTest {
             viewModel.toggleDateMode(false)
             testDispatcher.scheduler.advanceUntilIdle()
             assertThat(observedQueries.last().preferContentDate).isFalse()
+
+            viewModel.selectTimeWindow(SearchTimeWindow.LAST_7_DAYS)
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertThat(observedQueries.last().dateFromMs).isEqualTo(0L)
             cancelAndIgnoreRemainingEvents()
         }
     }
