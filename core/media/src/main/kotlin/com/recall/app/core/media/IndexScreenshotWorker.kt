@@ -32,6 +32,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
     private val bitmapDecoder: SafeBitmapDecoder,
     private val ocrEngine: OcrEngine,
     private val embeddingBuilder: ScreenshotEmbeddingBuilder,
+    private val categoryHelper: ScreenshotCategoryHelper,
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : CoroutineWorker(appContext, params) {
@@ -136,6 +137,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
         )
 
         val embeddingResult = embeddingBuilder.buildEmbeddings(row.id, doc)
+        val classification = categoryHelper.classifyRespectingLocks(row.id, doc)
 
         screenshotDao.commitIndexedArtifacts(
             screenshot = row.copy(
@@ -143,13 +145,14 @@ class IndexScreenshotWorker @AssistedInject constructor(
                 failureReason = null,
                 ocrVersion = doc.engineVersion,
                 embeddingModelVersion = embeddingResult.appliedModelVersion,
+                isSensitive = classification.isSensitive,
             ),
             ocrDocument = docEntity,
             ocrBlocks = blockEntities,
-            fts = ftsEntity,
+            fts = ftsEntity.copy(collectionLabels = classification.ftsCollectionLabels),
             embeddings = embeddingResult.entities,
             entities = emptyList(),
-            categories = emptyList(),
+            categories = classification.crossRefsToInsert,
         )
     }
 

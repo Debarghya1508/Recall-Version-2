@@ -11,6 +11,7 @@ import androidx.work.workDataOf
 import com.recall.app.core.common.IoDispatcher
 import com.recall.app.core.common.RecallLogger
 import com.recall.app.core.common.TimeProvider
+import com.recall.app.core.database.dao.CollectionDao
 import com.recall.app.core.database.dao.ScreenshotDao
 import com.recall.app.core.database.entity.ScreenshotEntity
 import com.recall.app.core.model.AppError
@@ -33,6 +34,7 @@ import kotlinx.coroutines.withContext
 class MediaIngestionCoordinatorImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val screenshotDao: ScreenshotDao,
+    private val collectionDao: CollectionDao,
     private val bitmapDecoder: SafeBitmapDecoder,
     private val demoSeeder: DemoDatasetSeeder,
     private val embeddingBuilder: ScreenshotEmbeddingBuilder,
@@ -102,6 +104,17 @@ class MediaIngestionCoordinatorImpl @Inject constructor(
         }.getOrElse { error ->
             logger.e(TAG, "Failed enqueueing stale embedding reindex jobs", error)
             AppResult.Failure(AppError.StorageIo("Failed enqueueing stale embedding reindex"))
+        }
+    }
+
+    override suspend fun enqueueUnclassifiedBackfill(): AppResult<Int> = withContext(ioDispatcher) {
+        runCatching {
+            val unclassified = collectionDao.findIndexedIdsWithoutCategories()
+            unclassified.forEach(::enqueueClassifyWorker)
+            AppResult.Success(unclassified.size)
+        }.getOrElse { error ->
+            logger.e(TAG, "Failed enqueueing classification backfill jobs", error)
+            AppResult.Failure(AppError.StorageIo("Failed enqueueing classification backfill"))
         }
     }
 
@@ -235,6 +248,18 @@ class MediaIngestionCoordinatorImpl @Inject constructor(
             .build()
         workManager.enqueueUniqueWork(
             "reembed_$screenshotId",
+            ExistingWorkPolicy.KEEP,
+            request,
+        )
+    }
+
+    private fun enqueueClassifyWorker(screenshotId: String) {
+        val request = OneTimeWorkRequestBuilder<ClassifyBackfillWorker>()
+            .setInputData(workDataOf(ClassifyBackfillWorker.KEY_SCREENSHOT_ID to screenshotId))
+            .addTag(ClassifyBackfillWorker.WORK_TAG_CLASSIFY)
+            .build()
+        workManager.enqueueUniqueWork(
+            "classify_$screenshotId",
             ExistingWorkPolicy.KEEP,
             request,
         )

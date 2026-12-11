@@ -44,6 +44,7 @@ class RecallApplication :
         appScope.launch {
             ingestionCoordinator.recoverInterruptedJobs()
             ingestionCoordinator.enqueueStaleEmbeddingReindex()
+            ingestionCoordinator.enqueueUnclassifiedBackfill()
             searchRepository.warmupVectorIndex()
         }
     }

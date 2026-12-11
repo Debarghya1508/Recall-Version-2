@@ -4,11 +4,14 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.recall.app.core.database.entity.CollectionEntity
 import com.recall.app.core.database.entity.EmbeddingEntity
 import com.recall.app.core.database.entity.ExtractedEntityRow
 import com.recall.app.core.database.entity.MemoryClusterEntity
 import com.recall.app.core.database.entity.ReminderEntity
+import com.recall.app.core.database.entity.ScreenshotCategoryCrossRef
+import com.recall.app.core.database.entity.ScreenshotEntity
 import com.recall.app.core.database.entity.SearchHistoryEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -58,6 +61,104 @@ interface CollectionDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCollection(collection: CollectionEntity)
+
+    @Query("SELECT COUNT(*) FROM screenshots WHERE is_favorite = 1")
+    fun observeFavoritesCount(): Flow<Int>
+
+    @Query("SELECT * FROM collections WHERE id = :collectionId LIMIT 1")
+    fun observeCollection(collectionId: String): Flow<CollectionEntity?>
+
+    @Query("SELECT * FROM collections WHERE LOWER(name) = LOWER(:name) LIMIT 1")
+    suspend fun findCollectionByName(name: String): CollectionEntity?
+
+    @Query("SELECT name FROM collections WHERE id IN (:ids)")
+    suspend fun findCollectionNamesByIds(ids: List<String>): List<String>
+
+    @Query(
+        """
+        SELECT s.* FROM screenshots s
+        INNER JOIN screenshot_categories sc ON sc.screenshot_id = s.id
+        WHERE sc.collection_id = :collectionId
+        ORDER BY s.captured_at_ms DESC
+        """,
+    )
+    fun observeScreenshotsInCollection(collectionId: String): Flow<List<ScreenshotEntity>>
+
+    @Query("SELECT * FROM screenshots WHERE is_favorite = 1 ORDER BY captured_at_ms DESC")
+    fun observeFavoriteScreenshots(): Flow<List<ScreenshotEntity>>
+
+    @Query("SELECT collection_id FROM screenshot_categories WHERE screenshot_id = :screenshotId")
+    fun observeCategoryIdsForScreenshot(screenshotId: String): Flow<List<String>>
+
+    @Query("SELECT collection_id FROM screenshot_categories WHERE screenshot_id = :screenshotId")
+    suspend fun findCategoryIdsForScreenshot(screenshotId: String): List<String>
+
+    @Query(
+        "SELECT collection_id FROM screenshot_categories " +
+            "WHERE screenshot_id = :screenshotId AND is_user_locked = 1",
+    )
+    suspend fun findLockedCategoryIds(screenshotId: String): List<String>
+
+    @Query(
+        """
+        SELECT s.id FROM screenshots s
+        LEFT JOIN screenshot_categories sc ON s.id = sc.screenshot_id
+        WHERE s.indexing_status = 'INDEXED' AND sc.screenshot_id IS NULL
+        """,
+    )
+    suspend fun findIndexedIdsWithoutCategories(): List<String>
+
+    @Query(
+        "UPDATE screenshots SET is_favorite = CASE WHEN is_favorite = 1 THEN 0 ELSE 1 END WHERE id = :screenshotId",
+    )
+    suspend fun toggleFavoriteFlag(screenshotId: String)
+
+    @Query("UPDATE screenshots SET is_sensitive = :isSensitive WHERE id = :screenshotId")
+    suspend fun updateSensitiveFlag(screenshotId: String, isSensitive: Boolean)
+
+    @Query("DELETE FROM screenshot_categories WHERE screenshot_id = :screenshotId")
+    suspend fun deleteAllCategoriesForScreenshot(screenshotId: String)
+
+    @Query(
+        "DELETE FROM screenshot_categories WHERE screenshot_id = :screenshotId AND is_user_locked = 0",
+    )
+    suspend fun deleteUnlockedCategoriesForScreenshot(screenshotId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCategoryCrossRefs(refs: List<ScreenshotCategoryCrossRef>)
+
+    @Query("DELETE FROM collections WHERE id = :collectionId AND is_system = 0")
+    suspend fun deleteCustomCollection(collectionId: String): Int
+
+    @Query("UPDATE screenshot_fts SET collection_labels = :labels WHERE screenshot_id = :screenshotId")
+    suspend fun updateFtsCollectionLabels(screenshotId: String, labels: String)
+
+    @Transaction
+    suspend fun setManualCategories(
+        screenshotId: String,
+        refs: List<ScreenshotCategoryCrossRef>,
+        isSensitive: Boolean,
+        labels: String,
+    ) {
+        deleteAllCategoriesForScreenshot(screenshotId)
+        if (refs.isNotEmpty()) insertCategoryCrossRefs(refs)
+        updateSensitiveFlag(screenshotId, isSensitive)
+        updateFtsCollectionLabels(screenshotId, labels)
+    }
+
+    @Transaction
+    suspend fun applyAutoCategoriesIfUnlocked(
+        screenshotId: String,
+        refs: List<ScreenshotCategoryCrossRef>,
+        isSensitive: Boolean,
+        labels: String,
+    ) {
+        if (findLockedCategoryIds(screenshotId).isNotEmpty()) return
+        deleteUnlockedCategoriesForScreenshot(screenshotId)
+        if (refs.isNotEmpty()) insertCategoryCrossRefs(refs)
+        updateSensitiveFlag(screenshotId, isSensitive)
+        updateFtsCollectionLabels(screenshotId, labels)
+    }
 }
 
 @Dao

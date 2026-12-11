@@ -145,3 +145,13 @@ This document records resolved architectural decisions, trade-offs, and resoluti
   2. **Indexed Hydration Path:** `SearchDao.loadSearchCandidates` joins only primary-key-indexed `ocr_documents`, fetching `ocr_blocks`, `extracted_entities`, and `screenshot_categories` via indexed `IN (:ids)` batch queries rather than joining the `@Fts4` virtual table.
   3. **In-Text Fallback Constraint Matching & Vector Sync:** `ConstraintMatcher` checks both `extracted_entities` and normalized OCR text for exact IDs, monetary ranges/tolerances, and named months/days while keeping strict `0.25x` mismatch penalty (`HybridRanker`). `SearchRepositoryImpl` checks `countIndexedEmbeddings()` vs `InMemoryVectorIndex.entryCount()` so newly imported screenshots stay synced across separate `:core:media` and `:core:retrieval` modules.
   4. **Testability Interface:** Extract `UserPreferencesRepository` as an interface in `:core:datastore` backed by `DataStoreUserPreferencesRepository` so Search/Settings ViewModels test purely on the JVM.
+
+---
+
+## ADR-016: High-Precision Sensitive Classification & User-Locked Collection Persistence
+- **Status:** Accepted
+- **Context:** Phase 6 introduces 12-category multi-label classification (`RuleHybridCategoryClassifier`), custom collections, favorites, and manual category overrides (`isUserLocked`). Over-eager sensitive detection on everyday UPI/bank receipts causes UX friction by hiding legitimate receipts from default search, while re-indexing (`IndexScreenshotWorker`) must never clobber manual user corrections.
+- **Decision:**
+  1. **Precision-Gated `SENSITIVE_INFO` Rules:** Trigger `SENSITIVE_INFO` (`threshold = 0.70f`) only on explicit credential/secret patterns (OTP codes + secret phrasing, Wi-Fi/account passwords/PINs/CVVs, seed/private keys, or unmasked PAN/Aadhaar/passport formats with explicit labels) rather than broad payment terms or masked account suffixes (`XXXX1234`).
+  2. **Re-Indexing Lock Guard (`ScreenshotCategoryHelper`):** Before applying classifier predictions in `IndexScreenshotWorker` or `ClassifyBackfillWorker`, inspect `CollectionDao.findLockedCategoryIds(screenshotId)`. If user-locked overrides exist, preserve locked assignments verbatim and synchronize `screenshots.is_sensitive` + `screenshot_fts.collection_labels` from the locked set.
+  3. **DAO Boundary Hygiene:** Keep collection, favorite, and cross-ref mutations on `CollectionDao` (20 methods) to keep `ScreenshotDao` (34 methods) strictly within Detekt's 35-method interface threshold without splitting DAOs prematurely.

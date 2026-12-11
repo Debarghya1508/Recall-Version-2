@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.WorkManager
 import com.recall.app.core.common.IoDispatcher
 import com.recall.app.core.common.RecallLogger
+import com.recall.app.core.database.dao.CollectionDao
 import com.recall.app.core.database.dao.ScreenshotDao
 import com.recall.app.core.database.entity.OcrBlockEntity
 import com.recall.app.core.database.entity.OcrDocumentEntity
@@ -11,6 +12,7 @@ import com.recall.app.core.database.entity.ScreenshotEntity
 import com.recall.app.core.model.AppError
 import com.recall.app.core.model.AppResult
 import com.recall.app.core.model.CleanupResult
+import com.recall.app.core.model.CollectionRepository
 import com.recall.app.core.model.IndexingJobStatus
 import com.recall.app.core.model.IndexingStatus
 import com.recall.app.core.model.MediaStatus
@@ -21,6 +23,7 @@ import com.recall.app.core.model.OcrScript
 import com.recall.app.core.model.ScreenshotDetail
 import com.recall.app.core.model.ScreenshotRepository
 import com.recall.app.core.model.ScreenshotSummary
+import com.recall.app.core.model.SmartCategory
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -39,6 +42,7 @@ import kotlinx.coroutines.withContext
 class ScreenshotRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val screenshotDao: ScreenshotDao,
+    private val collectionDao: CollectionDao,
     private val ingestionCoordinator: MediaIngestionCoordinator,
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
@@ -51,10 +55,12 @@ class ScreenshotRepositoryImpl @Inject constructor(
         screenshotDao.observeById(id),
         screenshotDao.observeOcrDocument(id),
         screenshotDao.observeOcrBlocks(id),
-    ) { entity, ocrDoc, blocks ->
+        collectionDao.observeCategoryIdsForScreenshot(id),
+    ) { entity, ocrDoc, blocks, catIds ->
         entity?.let { row ->
+            val mappedCats = catIds.mapNotNull { catId -> categoryById[catId] }
             ScreenshotDetail(
-                summary = row.toSummary(),
+                summary = row.toSummary(mappedCats),
                 privateMediaPath = row.privateMediaPath,
                 width = row.width,
                 height = row.height,
@@ -137,20 +143,6 @@ class ScreenshotRepositoryImpl @Inject constructor(
         }
     }
 
-    private fun ScreenshotEntity.toSummary(): ScreenshotSummary = ScreenshotSummary(
-        id = id,
-        thumbnailPath = thumbnailPath,
-        sourceUri = sourceUri,
-        mediaStatus = MediaStatus.valueOf(mediaStatus),
-        indexingStatus = IndexingStatus.valueOf(indexingStatus),
-        capturedAtMs = capturedAtMs,
-        contentDateMs = contentDateMs,
-        isFavorite = isFavorite,
-        isSensitive = isSensitive,
-        isDemo = isDemo,
-        categories = emptyList(),
-    )
-
     private fun OcrDocumentEntity.toModel(blocks: List<OcrBlockEntity>): OcrDocument {
         val scripts = detectedScripts
             .split(",")
@@ -183,8 +175,24 @@ class ScreenshotRepositoryImpl @Inject constructor(
 
     private companion object {
         const val TAG = "ScreenshotRepo"
+        val categoryById = SmartCategory.entries.associateBy { it.collectionId }
     }
 }
+
+internal fun ScreenshotEntity.toSummary(categories: List<SmartCategory> = emptyList()): ScreenshotSummary =
+    ScreenshotSummary(
+        id = id,
+        thumbnailPath = thumbnailPath,
+        sourceUri = sourceUri,
+        mediaStatus = MediaStatus.valueOf(mediaStatus),
+        indexingStatus = IndexingStatus.valueOf(indexingStatus),
+        capturedAtMs = capturedAtMs,
+        contentDateMs = contentDateMs,
+        isFavorite = isFavorite,
+        isSensitive = isSensitive,
+        isDemo = isDemo,
+        categories = categories,
+    )
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -196,4 +204,8 @@ abstract class MediaModule {
     @Binds
     @Singleton
     abstract fun bindScreenshotRepository(impl: ScreenshotRepositoryImpl): ScreenshotRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindCollectionRepository(impl: CollectionRepositoryImpl): CollectionRepository
 }

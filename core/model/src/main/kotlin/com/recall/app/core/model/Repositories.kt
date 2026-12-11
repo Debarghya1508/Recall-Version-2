@@ -31,11 +31,27 @@ interface AskRecallEngine {
 interface CollectionRepository {
     fun observeCollections(): Flow<List<CollectionWithCount>>
 
+    fun observeFavoritesCount(): Flow<Int>
+
+    fun observeCollectionName(collectionId: String): Flow<String>
+
+    fun observeScreenshotsInCollection(collectionId: String): Flow<List<ScreenshotSummary>>
+
+    fun observeFavoriteScreenshots(): Flow<List<ScreenshotSummary>>
+
+    suspend fun getCategoryIdsForScreenshot(screenshotId: String): AppResult<List<String>>
+
     suspend fun updateScreenshotCategories(screenshotId: String, categoryIds: List<String>): AppResult<Unit>
 
     suspend fun createCustomCollection(name: String): AppResult<String>
 
+    suspend fun deleteCustomCollection(collectionId: String): AppResult<Unit>
+
     suspend fun toggleFavorite(screenshotId: String): AppResult<Unit>
+
+    companion object {
+        const val FAVORITES_COLLECTION_ID = "sys_virtual_favorites"
+    }
 }
 
 interface ReminderRepository {

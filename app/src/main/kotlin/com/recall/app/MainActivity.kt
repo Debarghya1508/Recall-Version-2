@@ -306,6 +306,7 @@ private fun RecallNavHost(navController: androidx.navigation.NavHostController, 
             CollectionDetailScreen(
                 collectionId = route.collectionId,
                 onBack = { navController.popBackStack() },
+                onOpenScreenshot = { id -> navController.navigate(RecallRoute.LensDetail(id)) },
             )
         }
         composable<RecallRoute.Reminders> {
