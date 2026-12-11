@@ -9,6 +9,8 @@ import com.recall.app.core.database.entity.CollectionEntity
 import com.recall.app.core.database.entity.EmbeddingEntity
 import com.recall.app.core.database.entity.ExtractedEntityRow
 import com.recall.app.core.database.entity.MemoryClusterEntity
+import com.recall.app.core.database.entity.MemoryClusterMemberCrossRef
+import com.recall.app.core.database.entity.RejectedMemoryPairEntity
 import com.recall.app.core.database.entity.ReminderEntity
 import com.recall.app.core.database.entity.ReminderSuggestionEntity
 import com.recall.app.core.database.entity.ScreenshotCategoryCrossRef
@@ -41,6 +43,19 @@ data class CollectionCountRow(
     val isSensitiveMasked: Boolean,
     val itemCount: Int,
 )
+
+data class ScreenshotHashRow(val id: String, val sha256: String)
+
+data class MemoryNodeRow(
+    val id: String,
+    val thumbnailPath: String?,
+    val sourceUri: String?,
+    val capturedAtMs: Long,
+    val contentDateMs: Long?,
+    val isSensitive: Boolean,
+)
+
+data class ScreenshotThumbRow(val id: String, val thumbnailPath: String?)
 
 @Dao
 interface CollectionDao {
@@ -300,6 +315,22 @@ interface SearchDao {
     )
     suspend fun loadTopBlocksForScreenshots(ids: List<String>): List<SearchBlockRow>
 
+    @Query(
+        """
+        SELECT id AS id,
+               screenshot_id AS screenshotId,
+               block_index AS blockIndex,
+               text AS text
+        FROM ocr_blocks
+        WHERE screenshot_id IN (:ids)
+        ORDER BY block_index ASC
+        """,
+    )
+    suspend fun loadAllBlocksForScreenshots(ids: List<String>): List<SearchBlockRow>
+
+    @Query("SELECT id AS id, sha256 AS sha256 FROM screenshots WHERE id IN (:ids)")
+    suspend fun findSha256ForScreenshots(ids: List<String>): List<ScreenshotHashRow>
+
     @Query("SELECT * FROM extracted_entities WHERE screenshot_id IN (:ids)")
     suspend fun loadEntitiesForScreenshots(ids: List<String>): List<ExtractedEntityRow>
 
@@ -389,9 +420,70 @@ interface ReminderDao {
 
 @Dao
 interface MemoryClusterDao {
-    @Query("SELECT * FROM memory_clusters ORDER BY end_ms DESC")
+    @Query("SELECT * FROM memory_clusters WHERE status != 'REJECTED' ORDER BY end_ms DESC")
     fun observeClusters(): Flow<List<MemoryClusterEntity>>
+
+    @Query("SELECT * FROM memory_cluster_members")
+    fun observeAllClusterMembers(): Flow<List<MemoryClusterMemberCrossRef>>
+
+    @Query("SELECT * FROM memory_clusters WHERE status = 'ACCEPTED' ORDER BY end_ms DESC")
+    suspend fun findAcceptedClusters(): List<MemoryClusterEntity>
+
+    @Query("SELECT * FROM memory_clusters WHERE id = :clusterId LIMIT 1")
+    suspend fun findClusterById(clusterId: String): MemoryClusterEntity?
+
+    @Query("SELECT * FROM memory_cluster_members")
+    suspend fun findAllClusterMembers(): List<MemoryClusterMemberCrossRef>
+
+    @Query("SELECT screenshot_id FROM memory_cluster_members WHERE cluster_id = :clusterId")
+    suspend fun findMembersForCluster(clusterId: String): List<String>
+
+    @Query("SELECT * FROM rejected_memory_pairs")
+    suspend fun findAllRejectedPairs(): List<RejectedMemoryPairEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCluster(cluster: MemoryClusterEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMembers(members: List<MemoryClusterMemberCrossRef>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertRejectedPairs(pairs: List<RejectedMemoryPairEntity>)
+
+    @Query("DELETE FROM memory_cluster_members WHERE cluster_id = :clusterId AND screenshot_id = :screenshotId")
+    suspend fun removeMember(clusterId: String, screenshotId: String)
+
+    @Query("DELETE FROM memory_clusters WHERE status = 'SUGGESTED'")
+    suspend fun deleteSuggestedClusters()
+
+    @Query("DELETE FROM memory_clusters WHERE id = :clusterId")
+    suspend fun deleteCluster(clusterId: String)
+
+    @Query("UPDATE memory_clusters SET status = :status, title = COALESCE(:title, title) WHERE id = :clusterId")
+    suspend fun updateClusterStatusAndTitle(clusterId: String, status: String, title: String?)
+
+    @Query(
+        """
+        SELECT id, thumbnail_path AS thumbnailPath, source_uri AS sourceUri,
+               captured_at_ms AS capturedAtMs, content_date_ms AS contentDateMs,
+               is_sensitive AS isSensitive
+        FROM screenshots
+        WHERE indexing_status = 'INDEXED' AND is_sensitive = 0
+        ORDER BY COALESCE(content_date_ms, captured_at_ms) DESC
+        """,
+    )
+    suspend fun loadNonSensitiveIndexedNodes(): List<MemoryNodeRow>
+
+    @Query("SELECT id, thumbnail_path AS thumbnailPath FROM screenshots WHERE id IN (:ids) AND is_sensitive = 0")
+    suspend fun loadNonSensitiveThumbnails(ids: List<String>): List<ScreenshotThumbRow>
+
+    @Transaction
+    suspend fun replaceSuggestedClusters(
+        clusters: List<MemoryClusterEntity>,
+        members: List<MemoryClusterMemberCrossRef>,
+    ) {
+        deleteSuggestedClusters()
+        clusters.forEach { upsertCluster(it) }
+        if (members.isNotEmpty()) insertMembers(members)
+    }
 }

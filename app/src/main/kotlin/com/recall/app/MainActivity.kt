@@ -293,6 +293,7 @@ private fun RecallNavHost(navController: androidx.navigation.NavHostController, 
             val route: RecallRoute.LensDetail = entry.toRoute()
             ScreenshotDetailLensScreen(
                 screenshotId = route.screenshotId,
+                focusBlockId = route.focusBlockId,
                 onBack = { navController.popBackStack() },
             )
         }
@@ -316,10 +317,17 @@ private fun RecallNavHost(navController: androidx.navigation.NavHostController, 
             )
         }
         composable<RecallRoute.AskRecall> {
-            AskRecallScreen()
+            AskRecallScreen(
+                onOpenScreenshot = { id, blockId ->
+                    navController.navigate(RecallRoute.LensDetail(screenshotId = id, focusBlockId = blockId))
+                },
+            )
         }
         composable<RecallRoute.ConnectedMemories> {
-            ConnectedMemoriesScreen(onBack = { navController.popBackStack() })
+            ConnectedMemoriesScreen(
+                onBack = { navController.popBackStack() },
+                onOpenScreenshot = { id -> navController.navigate(RecallRoute.LensDetail(id)) },
+            )
         }
         composable<RecallRoute.RecallClean> {
             RecallCleanScreen(onBack = { navController.popBackStack() })

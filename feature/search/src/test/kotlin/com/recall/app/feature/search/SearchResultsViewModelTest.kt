@@ -134,6 +134,9 @@ class SearchResultsViewModelTest {
         override suspend fun loadSearchCandidates(ids: List<String>, includeSensitive: Boolean) =
             emptyList<SearchCandidateRow>()
         override suspend fun loadTopBlocksForScreenshots(ids: List<String>) = emptyList<SearchBlockRow>()
+        override suspend fun loadAllBlocksForScreenshots(ids: List<String>) = emptyList<SearchBlockRow>()
+        override suspend fun findSha256ForScreenshots(ids: List<String>) =
+            emptyList<com.recall.app.core.database.dao.ScreenshotHashRow>()
         override suspend fun loadEntitiesForScreenshots(ids: List<String>) = emptyList<ExtractedEntityRow>()
         override suspend fun loadCategoryRefsForScreenshots(ids: List<String>) = emptyList<ScreenshotCategoryRefRow>()
         override suspend fun findIndexedIdsWithoutEntities() = emptyList<String>()

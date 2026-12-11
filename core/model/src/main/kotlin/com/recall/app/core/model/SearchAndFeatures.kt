@@ -65,11 +65,31 @@ enum class SearchEmptyReason {
 
 data class SearchResponse(val results: List<SearchResultItem>, val emptyReason: SearchEmptyReason? = null)
 
+enum class QaIntent {
+    AMOUNT_TOTAL,
+    AMOUNT_SINGLE,
+    DATE_DEADLINE,
+    IDENTIFIER_LOOKUP,
+    CONTACT_LOOKUP,
+    COUNT_QUERY,
+    FALLBACK_SEARCH,
+}
+
+data class QaEvidence(
+    val screenshotId: String,
+    val blockId: String?,
+    val snippet: String,
+    val extractedValue: String? = null,
+)
+
 data class QaResponse(
     val answerText: String?,
     val confidence: ConfidenceLevel,
     val citations: List<SearchResultItem>,
     val fallbackOnly: Boolean,
+    val intent: QaIntent = QaIntent.FALLBACK_SEARCH,
+    val explanation: String? = null,
+    val evidenceList: List<QaEvidence> = emptyList(),
 )
 
 data class ReminderSchedule(
@@ -94,6 +114,9 @@ data class MemoryCluster(
     val startMs: Long,
     val endMs: Long,
     val screenshotIds: List<String>,
+    val clusterType: String = "ACTIVITY",
+    val confidence: Float = 0f,
+    val memberThumbnails: Map<String, String?> = emptyMap(),
 )
 
 data class CollectionWithCount(

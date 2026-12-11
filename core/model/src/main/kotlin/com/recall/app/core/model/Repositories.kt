@@ -76,4 +76,10 @@ interface MemoryGraphRepository {
     suspend fun acceptCluster(clusterId: String, title: String?): AppResult<Unit>
 
     suspend fun rejectCluster(clusterId: String): AppResult<Unit>
+
+    suspend fun renameCluster(clusterId: String, title: String): AppResult<Unit>
+
+    suspend fun addScreenshotToCluster(clusterId: String, screenshotId: String): AppResult<Unit>
+
+    suspend fun removeScreenshotFromCluster(clusterId: String, screenshotId: String): AppResult<Unit>
 }

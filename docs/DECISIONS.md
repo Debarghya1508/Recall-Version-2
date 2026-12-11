@@ -176,3 +176,13 @@ This document records resolved architectural decisions, trade-offs, and resoluti
   2. **Atomic DB-Status Deduplication (`ReminderNotificationDisplayer`):** Transition `ReminderEntity.status` from `SCHEDULED` to `FIRED` in Room before posting so AlarmManager and WorkManager cannot double-fire the same reminder.
   3. **Sensitive Notification & Suggestion Redaction:** Redact `suggestedTitle` for `isSensitive` screenshots at suggestion generation time, and replace notification title/body + lock-screen `publicVersion` (`VISIBILITY_PRIVATE`) whenever `isScreenshotSensitive(screenshotId)` is true.
   4. **Testable Receiver Dispatch Boundary:** Isolate broadcast filtering and background rescheduling into `BootAndTimezoneReceiver.handleIntent(...)` called by `onReceive(...)` after action validation, enabling pure Robolectric unit tests while preserving `@AndroidEntryPoint` injection in `:app`.
+
+---
+
+## ADR-019: Extractive Ask Recall Safety Gates, Block-Level Citation Routing & Anti-Merge Memory Clustering
+- **Status:** Accepted
+- **Context:** Phase 9 implements offline factual QA (`AskRecallEngineImpl`) without a generative LLM and automatic multi-screenshot activity bundling (`MemoryGraphEngine`, `MemoryGraphRepositoryImpl`). Extractive totals risk double-counting duplicate receipts or guessing between conflicting amounts, while naive category matching risks merging unrelated everyday payments or re-suggesting user-rejected bundles.
+- **Decision:**
+  1. **Deduplicated Summation & Conflict Safety Gates (`AskRecallAmountHelper`):** Multi-item totals (`AMOUNT_TOTAL`) deduplicate receipts by SHA-256 hash, overlapping normalized `TXN_ID`/`PNR` keys, and `(dayBucket, currency, amount, snippet)` keys, separating distinct currencies cleanly. Single-item lookups (`AMOUNT_SINGLE`) trigger `fallbackOnly = true` whenever top rival hits conflict closely or un-anchored amounts tie within one receipt.
+  2. **Block-Level Bounding-Box Deep Linking (`RecallRoute.LensDetail.focusBlockId`):** Every extracted answer and fallback card attaches `QaEvidence(screenshotId, blockId, snippet, extractedValue)` backed by full-block Room hydration (`SearchDao.loadAllBlocksForScreenshots`), allowing `AskRecallScreen` citations to open `ScreenshotDetailLensScreen` with that exact OCR block highlighted.
+  3. **Weighted Graph Anti-Merge & Persistent Pair Suppression (`MemoryGraphEngine`):** Edges require combined weight `>= 0.65` (so category similarity `+0.35` alone never merges two receipts), `is_sensitive = 1` screenshots are excluded from clustering, accepted clusters remain preserved across `recomputeClusters()`, and cluster rejections/member removals persist canonical pairs into `rejected_memory_pairs`.

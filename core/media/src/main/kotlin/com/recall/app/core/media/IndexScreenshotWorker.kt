@@ -31,10 +31,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
     private val screenshotDao: ScreenshotDao,
     private val bitmapDecoder: SafeBitmapDecoder,
     private val ocrEngine: OcrEngine,
-    private val embeddingBuilder: ScreenshotEmbeddingBuilder,
-    private val entityHelper: ScreenshotEntityHelper,
-    private val categoryHelper: ScreenshotCategoryHelper,
-    private val suggestionGenerator: ReminderSuggestionGenerator,
+    private val postOcrCoordinator: PostOcrPipelineCoordinator,
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : CoroutineWorker(appContext, params) {
@@ -138,13 +135,10 @@ class IndexScreenshotWorker @AssistedInject constructor(
             collectionLabels = "",
         )
 
-        val embeddingResult = embeddingBuilder.buildEmbeddings(row.id, doc)
-        val entityArtifacts = entityHelper.extractAndPrepare(doc)
-        val classification = categoryHelper.classifyRespectingLocks(
-            screenshotId = row.id,
-            document = doc,
-            entities = entityArtifacts.domainEntities,
-        )
+        val stage = postOcrCoordinator.buildArtifacts(row.id, doc)
+        val embeddingResult = stage.embeddings
+        val entityArtifacts = stage.entities
+        val classification = stage.classification
 
         screenshotDao.commitIndexedArtifacts(
             screenshot = row.copy(
@@ -165,12 +159,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
             entities = entityArtifacts.rows,
             categories = classification.crossRefsToInsert,
         )
-        suggestionGenerator.saveSuggestionsForScreenshot(
-            screenshotId = row.id,
-            document = doc,
-            entities = entityArtifacts.domainEntities,
-            isSensitive = classification.isSensitive,
-        )
+        postOcrCoordinator.runFollowUpTasks(row.id, doc, stage)
     }
 
     companion object {

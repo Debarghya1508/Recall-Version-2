@@ -90,6 +90,9 @@ class SearchRepositoryImplTest {
         override suspend fun loadSearchCandidates(ids: List<String>, includeSensitive: Boolean) =
             candidates.filter { it.id in ids && (includeSensitive || !it.isSensitive) }
         override suspend fun loadTopBlocksForScreenshots(ids: List<String>) = blocks.filter { it.screenshotId in ids }
+        override suspend fun loadAllBlocksForScreenshots(ids: List<String>) = blocks.filter { it.screenshotId in ids }
+        override suspend fun findSha256ForScreenshots(ids: List<String>) =
+            emptyList<com.recall.app.core.database.dao.ScreenshotHashRow>()
         override suspend fun loadEntitiesForScreenshots(ids: List<String>) = emptyList<ExtractedEntityRow>()
         override suspend fun loadCategoryRefsForScreenshots(ids: List<String>) = emptyList<ScreenshotCategoryRefRow>()
         override suspend fun findIndexedIdsWithoutEntities() = emptyList<String>()

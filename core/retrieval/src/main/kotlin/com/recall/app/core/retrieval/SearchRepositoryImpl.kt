@@ -12,8 +12,10 @@ import com.recall.app.core.database.dao.SearchDao
 import com.recall.app.core.database.entity.ExtractedEntityRow
 import com.recall.app.core.model.AppError
 import com.recall.app.core.model.AppResult
+import com.recall.app.core.model.AskRecallEngine
 import com.recall.app.core.model.IndexingStatus
 import com.recall.app.core.model.MediaStatus
+import com.recall.app.core.model.MemoryGraphRepository
 import com.recall.app.core.model.SearchEmptyReason
 import com.recall.app.core.model.SearchQuery
 import com.recall.app.core.model.SearchRepository
@@ -348,4 +350,12 @@ abstract class RetrievalModule {
     @Binds
     @Singleton
     abstract fun bindSearchRepository(impl: SearchRepositoryImpl): SearchRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindAskRecallEngine(impl: AskRecallEngineImpl): AskRecallEngine
+
+    @Binds
+    @Singleton
+    abstract fun bindMemoryGraphRepository(impl: MemoryGraphRepositoryImpl): MemoryGraphRepository
 }

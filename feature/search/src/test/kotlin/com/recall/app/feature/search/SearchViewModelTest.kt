@@ -89,6 +89,10 @@ class SearchViewModelTest {
             emptyList<com.recall.app.core.database.dao.SearchCandidateRow>()
         override suspend fun loadTopBlocksForScreenshots(ids: List<String>) =
             emptyList<com.recall.app.core.database.dao.SearchBlockRow>()
+        override suspend fun loadAllBlocksForScreenshots(ids: List<String>) =
+            emptyList<com.recall.app.core.database.dao.SearchBlockRow>()
+        override suspend fun findSha256ForScreenshots(ids: List<String>) =
+            emptyList<com.recall.app.core.database.dao.ScreenshotHashRow>()
         override suspend fun loadEntitiesForScreenshots(ids: List<String>) = emptyList<ExtractedEntityRow>()
         override suspend fun loadCategoryRefsForScreenshots(ids: List<String>) =
             emptyList<com.recall.app.core.database.dao.ScreenshotCategoryRefRow>()

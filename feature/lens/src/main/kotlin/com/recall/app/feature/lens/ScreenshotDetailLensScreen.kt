@@ -81,6 +81,7 @@ fun ScreenshotDetailLensScreen(
     screenshotId: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    focusBlockId: String? = null,
     viewModel: LensViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -90,8 +91,8 @@ fun ScreenshotDetailLensScreen(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val tabs = listOf("OCR Text", "Entities (${state.detail?.entities?.size ?: 0})", "Details")
 
-    LaunchedEffect(screenshotId) {
-        viewModel.initialize(screenshotId)
+    LaunchedEffect(screenshotId, focusBlockId) {
+        viewModel.initialize(screenshotId, focusBlockId)
     }
 
     val copyWithFeedback: (String) -> Unit = { text ->

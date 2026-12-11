@@ -1,0 +1,81 @@
+package com.recall.app.feature.ask
+
+import app.cash.turbine.test
+import com.google.common.truth.Truth.assertThat
+import com.recall.app.core.datastore.ThemeMode
+import com.recall.app.core.datastore.UserPreferences
+import com.recall.app.core.datastore.UserPreferencesRepository
+import com.recall.app.core.model.AppResult
+import com.recall.app.core.model.AskRecallEngine
+import com.recall.app.core.model.ConfidenceLevel
+import com.recall.app.core.model.QaEvidence
+import com.recall.app.core.model.QaIntent
+import com.recall.app.core.model.QaResponse
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+
+class AskRecallViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `submitting question delegates includeSensitive preference and exposes grounded answer`() = runTest {
+        var capturedSensitive: Boolean? = null
+        val fakeEngine = object : AskRecallEngine {
+            override suspend fun answer(question: String, includeSensitive: Boolean): AppResult<QaResponse> {
+                capturedSensitive = includeSensitive
+                return AppResult.Success(
+                    QaResponse(
+                        answerText = "₹1,485",
+                        confidence = ConfidenceLevel.HIGH,
+                        citations = emptyList(),
+                        fallbackOnly = false,
+                        intent = QaIntent.AMOUNT_SINGLE,
+                        explanation = "Matched train ticket",
+                        evidenceList = listOf(QaEvidence("shot_1", "blk_2", "Total ₹1,485", "₹1,485")),
+                    ),
+                )
+            }
+        }
+        val fakePrefs = object : UserPreferencesRepository {
+            override val preferences: Flow<UserPreferences> =
+                MutableStateFlow(UserPreferences(includeSensitiveInSearch = false))
+            override suspend fun setOnboardingCompleted(completed: Boolean) = Unit
+            override suspend fun setThemeMode(mode: ThemeMode) = Unit
+            override suspend fun setBiometricLockEnabled(enabled: Boolean) = Unit
+            override suspend fun setLockTimeoutSeconds(seconds: Int) = Unit
+            override suspend fun setIncludeSensitiveInSearch(include: Boolean) = Unit
+        }
+
+        val viewModel = AskRecallViewModel(fakeEngine, fakePrefs)
+        viewModel.uiState.test {
+            assertThat(awaitItem().response).isNull()
+
+            viewModel.submitQuestion("How much did I pay for my train ticket?")
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            val updated = awaitItem().let { if (it.isSearching) awaitItem() else it }
+            assertThat(capturedSensitive).isFalse()
+            assertThat(updated.response?.answerText).isEqualTo("₹1,485")
+            assertThat(updated.response?.evidenceList?.firstOrNull()?.blockId).isEqualTo("blk_2")
+        }
+    }
+}

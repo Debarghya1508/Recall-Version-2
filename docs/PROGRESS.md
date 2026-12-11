@@ -1,6 +1,6 @@
 # Project Progress Log — Recall
 
-> **Current Phase:** Phase 8 Complete — Ready for Phase 9  
+> **Current Phase:** Phase 9 Complete — Ready for Phase 10  
 > **Last Updated:** 2026-12-11  
 > **Workspace:** `c:\Users\rikde\Desktop\recall v2`  
 > **GitHub Remote:** `https://github.com/Debarghya1508/Recall-Version-2`
@@ -20,19 +20,24 @@
 | **Phase 6** | Smart Collections & Categorization | **Completed** | `RuleHybridCategoryClassifier` (12 categories, Macro-F1 tested), `CollectionRepositoryImpl`, `ScreenshotCategoryHelper`, `ClassifyBackfillWorker`, Favorites, Custom Collections, locked overrides & sensitive preview masking |
 | **Phase 7** | Recall Lens, Entity Extraction & Smart Actions | **Completed** | `RegexContextualEntityExtractor` (11 entity types, confidence tiers & provenance), `EntityBackfillWorker`, exact `ContentScale.Fit` `RecallLensOverlay` zoom/tap geometry, user-confirmed smart actions |
 | **Phase 8** | Intelligent Reminders (Recall Remind) | **Completed** | `ReminderSuggestionGenerator`, dual inexact `AlarmManager` + `WorkManager` `ReminderSchedulerImpl` (no `USE_EXACT_ALARM`), DB-status dedup, sensitive notification redaction, `BootAndTimezoneReceiver`, Screen 11 & Lens quick-remind |
-| **Phase 9** | Ask Recall & Connected Memories | **Ready to Start** | Offline extractive QA with cited evidence + memory clustering graph |
-| **Phase 10–14** | Visual/Clean, Security, Eval, Audit & Release | **Pending** | Follow [ROADMAP.md](ROADMAP.md) sequentially |
+| **Phase 9** | Ask Recall & Connected Memories | **Completed** | Deterministic `AskRecallEngineImpl` + `AskRecallAmountHelper` (deduped sums, conflict safety gates, `blockId` citations into Recall Lens) and `MemoryGraphEngine` / `MemoryGraphRepositoryImpl` (weighted graph, anti-merge guardrails, persistent `rejected_memory_pairs`) |
+| **Phase 10** | Visual Search & Duplicate Detection | **Ready to Start** | Exact + `dHash`/`pHash` near-duplicates with receipt-template guardrails, Recall Clean UI & Phase 10B memo |
+| **Phase 11–14** | Security Hardening, Eval, Audit & Release | **Pending** | Follow [ROADMAP.md](ROADMAP.md) sequentially |
 
 ---
 
-## 2. Phase 8 Verification Results (Observed)
+## 2. Phase 9 Verification Results (Observed)
 
-- **Build & Checks:** `gradlew.bat ktlintFormat :core:model:test testDebugUnitTest assembleDebug compileDebugAndroidTestKotlin lintDebug ktlintCheck detekt --no-daemon` -> **`BUILD SUCCESSFUL`** (exit `0`, `1602` tasks).
-- **Unit & UI Tests:** **`63` tests executed, `0` failures, `0` errors, `0` skipped:**
-  - `ReminderSuggestionGeneratorTest`: 1/1 passed (24h lead-time future-deadline suggestions, sensitive title redaction)
-  - `ReminderNotificationsAndReceiverTest`: 3/3 passed (DB-status deduplicated notification fire, sensitive screenshot lock-screen/banner redaction, `BootAndTimezoneReceiver` action filtering & rescheduling)
-  - `RemindersViewModelTest`: 1/1 passed (confirm suggestion -> scheduled reminder list update & dismiss suggestion)
-  - `LensViewModelTest`: 1/1 passed (entity filtering, confirmation dialog & `CREATE_REMINDER` quick action)
+- **Build & Checks:** `gradlew.bat ktlintFormat :core:model:test testDebugUnitTest assembleDebug compileDebugAndroidTestKotlin lintDebug ktlintCheck detekt --no-daemon` -> **`BUILD SUCCESSFUL`** (exit `0`, `1619` tasks).
+- **Unit & UI Tests:** **`72` tests executed, `0` failures, `0` errors, `0` skipped:**
+  - `AskRecallEngineImplTest`: 4/4 passed (intent routing, single-ticket `blockId` citation, deduplicated multi-receipt travel sum excluding duplicate `TXN_ID`, conflict safety gate without fabrication)
+  - `MemoryGraphEngineTest`: 3/3 passed (trip clustering, anti-merge payment guardrail, permanent `rejected_memory_pairs` suppression)
+  - `AskRecallViewModelTest`: 1/1 passed (`includeSensitiveInSearch` delegation, grounded `QaResponse` emission)
+  - `MemoriesViewModelTest`: 1/1 passed (suggested/accepted separation, accept/reject state updates)
+  - `ReminderSuggestionGeneratorTest`: 1/1 passed
+  - `ReminderNotificationsAndReceiverTest`: 3/3 passed
+  - `RemindersViewModelTest`: 1/1 passed
+  - `LensViewModelTest`: 1/1 passed
   - `RegexContextualEntityExtractorTest`: 2/2 passed
   - `LensCoordinateMapperTest`: 2/2 passed
   - `RecallLensOverlayUiTest`: 1/1 passed
@@ -57,6 +62,6 @@
   - `CoreModelsTest`: 3/3 passed
   - `LogRedactorTest`: 1/1 passed
   - `SearchViewModelTest`: 1/1 passed
-- **Instrumentation Test Compilation:** `ScreenshotDaoTest` (`:core:database`), `LiteRtTextEmbedderTest` (`:core:ai`), and `HybridSearchBenchmarkTest` (`:core:retrieval`) compiled cleanly via `compileDebugAndroidTestKotlin`; live on-device execution and real reboot/alarm fire verification remain pending hardware/emulator (`ENV-001`).
-- **Privacy & Policy Manifest Audit:** Confirmed merged debug `AndroidManifest.xml` declares `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `BootAndTimezoneReceiver` (`exported=true`), and `ReminderNotificationReceiver` (`exported=false`), while `INTERNET`, `ACCESS_NETWORK_STATE`, `READ_MEDIA_IMAGES`, `USE_EXACT_ALARM`, and `SCHEDULE_EXACT_ALARM` remain **absent**.
+- **Instrumentation Test Compilation:** `ScreenshotDaoTest` (`:core:database`), `LiteRtTextEmbedderTest` (`:core:ai`), and `HybridSearchBenchmarkTest` (`:core:retrieval`) compiled cleanly via `compileDebugAndroidTestKotlin`; live on-device execution remains pending hardware/emulator (`ENV-001`).
+- **Privacy & Policy Manifest Audit:** Confirmed `INTERNET`, `ACCESS_NETWORK_STATE`, `READ_MEDIA_IMAGES`, `USE_EXACT_ALARM`, and `SCHEDULE_EXACT_ALARM` remain **absent** from merged debug `AndroidManifest.xml`.
 - **Universal Debug APK Size:** `108.01 MB` (`113,255,041` bytes) across all 4 ABIs.

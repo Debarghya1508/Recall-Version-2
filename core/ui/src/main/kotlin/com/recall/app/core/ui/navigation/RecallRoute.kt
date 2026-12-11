@@ -18,7 +18,7 @@ sealed interface RecallRoute {
 
     @Serializable data class SearchResults(val query: String, val preferContentDate: Boolean = true) : RecallRoute
 
-    @Serializable data class LensDetail(val screenshotId: String) : RecallRoute
+    @Serializable data class LensDetail(val screenshotId: String, val focusBlockId: String? = null) : RecallRoute
 
     @Serializable data object Collections : RecallRoute
 

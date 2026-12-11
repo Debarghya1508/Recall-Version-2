@@ -66,10 +66,21 @@ class LensViewModel @Inject constructor(
     private var observedId: String? = null
     private var observerJob: Job? = null
 
-    fun initialize(screenshotId: String) {
-        if (observedId == screenshotId) return
+    fun initialize(screenshotId: String, focusBlockId: String? = null) {
+        if (observedId == screenshotId) {
+            if (focusBlockId != null) {
+                _uiState.update { it.copy(selectedBlockId = focusBlockId, lensOverlayEnabled = true) }
+            }
+            return
+        }
         observedId = screenshotId
-        _uiState.update { it.copy(screenshotId = screenshotId, selectedBlockId = null) }
+        _uiState.update {
+            it.copy(
+                screenshotId = screenshotId,
+                selectedBlockId = focusBlockId,
+                lensOverlayEnabled = true,
+            )
+        }
 
         observerJob?.cancel()
         observerJob = viewModelScope.launch {
