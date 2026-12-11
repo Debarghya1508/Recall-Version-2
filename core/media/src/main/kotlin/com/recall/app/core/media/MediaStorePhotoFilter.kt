@@ -1,5 +1,6 @@
 package com.recall.app.core.media
 
+import com.recall.app.core.database.dao.MediaStoreUriRow
 import com.recall.app.core.model.AutoImportScope
 import java.util.Locale
 
@@ -43,6 +44,29 @@ object MediaStorePhotoFilter {
         if (taken != null) return taken
         val addedSec = candidate.dateAddedSeconds?.takeIf { it > 0L } ?: return null
         return addedSec * 1_000L
+    }
+
+    /**
+     * Computes IDs needing [MEDIA_UNAVAILABLE] or restored [AVAILABLE] status transitions
+     * strictly when the MediaStore cursor completed a full pass without early truncation.
+     */
+    fun reconcileStatusDiffs(
+        existingRows: List<MediaStoreUriRow>,
+        liveUris: Set<String>,
+        fullScanCompleted: Boolean,
+    ): Pair<List<String>, List<String>> {
+        if (!fullScanCompleted || existingRows.isEmpty()) return emptyList<String>() to emptyList()
+        val toMarkUnavailable = ArrayList<String>()
+        val toRestoreAvailable = ArrayList<String>()
+        for (row in existingRows) {
+            val isLive = row.sourceUri in liveUris
+            if (!isLive && row.mediaStatus == "AVAILABLE") {
+                toMarkUnavailable.add(row.id)
+            } else if (isLive && row.mediaStatus != "AVAILABLE") {
+                toRestoreAvailable.add(row.id)
+            }
+        }
+        return toMarkUnavailable to toRestoreAvailable
     }
 
     private fun isVisibleImage(candidate: MediaStoreCandidate, path: String, bucket: String, name: String): Boolean {

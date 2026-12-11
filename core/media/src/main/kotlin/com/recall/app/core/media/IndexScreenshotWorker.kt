@@ -25,6 +25,8 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 @HiltWorker
@@ -50,19 +52,21 @@ class IndexScreenshotWorker @AssistedInject constructor(
 
         screenshotDao.updateIndexingStatus(screenshotId, IndexingStatus.PROCESSING.name, null)
 
-        val bitmap = decodeSafely(row) ?: return@withContext Result.failure()
-        val hashes: Pair<Long, Long>?
-        val visual: VisualAnalysisResult
-        val ocrResult = try {
-            hashes = runCatching {
-                perceptualHasher.computeDHash(bitmap) to perceptualHasher.computePHash(bitmap)
-            }.getOrNull()
-            visual = runCatching { visualAnalyzer.analyze(bitmap, screenshotId) }
-                .getOrElse { VisualAnalysisResult() }
-            ocrEngine.recognize(bitmap, screenshotId)
-        } finally {
-            bitmap.recycle()
-        }
+        var hashes: Pair<Long, Long>? = null
+        var visual = VisualAnalysisResult()
+        val ocrResult = indexingSemaphore.withPermit {
+            val bitmap = decodeSafely(row) ?: return@withPermit null
+            try {
+                hashes = runCatching {
+                    perceptualHasher.computeDHash(bitmap) to perceptualHasher.computePHash(bitmap)
+                }.getOrNull()
+                visual = runCatching { visualAnalyzer.analyze(bitmap, screenshotId) }
+                    .getOrElse { VisualAnalysisResult() }
+                ocrEngine.recognize(bitmap, screenshotId)
+            } finally {
+                bitmap.recycle()
+            }
+        } ?: return@withContext Result.failure()
 
         when (ocrResult) {
             is AppResult.Failure -> {
@@ -189,5 +193,8 @@ class IndexScreenshotWorker @AssistedInject constructor(
         const val KEY_SCREENSHOT_ID = "screenshot_id"
         const val WORK_TAG_INDEXING = "recall_indexing"
         private const val TAG = "IndexScreenshotWorker"
+
+        // Serialize heavy hardware JPEG decoding & ML Kit vision inference to avoid native heap spikes.
+        private val indexingSemaphore = Semaphore(permits = 1)
     }
 }

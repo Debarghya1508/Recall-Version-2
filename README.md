@@ -17,16 +17,17 @@ Recall is a privacy-first, commercial-grade Android productivity application dev
 - **Recall Remind:** Deadline extraction with user-confirmed reminders, inexact dual `AlarmManager` + `WorkManager` scheduling (zero `USE_EXACT_ALARM`), sensitive notification redaction, and reboot/timezone recovery.
 - **Ask Recall & Offline Spend Insights:** Offline extractive QA with highlighted OCR block citations, deterministic numeric safety gates, and an offline **`SpendAnalyticsCard`** (`30d` / `90d` / `365d` totals, category chips, and monthly spend trends).
 - **Connected Memories & Home Screen Widget:** Cross-screenshot graph discovery grouping related receipts, bookings, and itineraries, plus a native **`RecallSearchWidgetProvider`** with direct deep-links into Search and Ask Recall.
-- **Recall Clean:** Exact SHA-256 + zero-mean 2D-DCT `pHash`/`dHash` near-duplicate detection with receipt-template guardrails and system-confirmed `MediaStore.createDeleteRequest` cleanup.
+- **Recall Clean (`ADR-027`):** Exact SHA-256 + 8-band 16-bit LSH perceptual duplicate detection (`Strict` / `Balanced` / `Broad`), EXIF-aware hashing, OCR/palette variant matching, numeric/UPI/order-ID guardrails, side-by-side comparison modal, one-tap extra selection, and system-confirmed `MediaStore.createDeleteRequest` cleanup.
+- **Production Operations & Diagnostics (`ADR-027`):** Automatic full-scan MediaStore deletion reconciliation, Coil 3 RAM/disk cache bounds, serialized worker decode/ML inference (`Semaphore(1)`), and live `Settings -> Library & Index Diagnostics` (`Sync Media Now` & `Trim Cache`).
 - **Privacy & Security:** Zero `INTERNET`/`ACCESS_NETWORK_STATE`/`USE_EXACT_ALARM` permissions, opt-in `READ_MEDIA_IMAGES` / `READ_MEDIA_VISUAL_USER_SELECTED` with manual Photo Picker fallback, `allowBackup="false"`, `BiometricPrompt` app lock (`0s`/`60s`/`300s` grace), dynamic `FLAG_SECURE`, Keystore AES-GCM, PII-redacted logging, and full index + vault wipe.
 
 ---
 
 ## Project Status
 
-- **Current Milestone:** **v1.1 Power Pack — Complete & Verified**
-- **Release Bundle:** R8-minified `app-release.aab` (`81.73 MB`, single `arm64-v8a` compressed payload `~39.13 MB`), all **12** 64-bit native `.so` libraries verified at **16 KB (`0x4000`) ELF `PT_LOAD` alignment**.
-- **Automated Verification:** `101/101` JVM & Robolectric tests across `45` suites passing + `5/5` instrumentation tests across 3 suites on physical `OPPO CPH2737` (Room `v1 -> v2` migration, LiteRT ARM64 embedding, 1,000-item hybrid benchmark); `ktlintCheck`, `detekt`, `lintDebug`, `assembleRelease`, and `bundleRelease` green. See [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md), [docs/PROGRESS.md](docs/PROGRESS.md), and [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
+- **Current Milestone:** **v1.2.0 Production Release Ready (`versionCode = 2`)**
+- **Release Bundle:** R8-minified `app-release.aab` (`82.38 MB`, single `arm64-v8a` compressed payload `~39.75 MB`), all **12** 64-bit native `.so` libraries verified at **16 KB (`0x4000`) ELF `PT_LOAD` alignment**.
+- **Automated Verification:** `107/107` JVM & Robolectric tests across `45` suites passing + `5/5` instrumentation tests across 3 suites on physical `OPPO CPH2737` (Room `v1 -> v2` migration, LiteRT ARM64 embedding, 1,000-item hybrid benchmark); `ktlintCheck`, `detekt`, `lintDebug`, `assembleRelease`, and `bundleRelease` green. See [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md), [docs/PROGRESS.md](docs/PROGRESS.md), and [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
 
 ---
 
@@ -58,5 +59,5 @@ See [keystore.properties.example](keystore.properties.example) for release uploa
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — Scale benchmarks (100–10,000 screenshots) & budgets
 - [docs/PLAY_STORE.md](docs/PLAY_STORE.md) & [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) — Play Console submission packet, ELF audit & Privacy Policy
 - [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) — Third-party library & ML model attributions
-- [docs/DECISIONS.md](docs/DECISIONS.md) — Architecture Decision Records (`ADR-001`–`ADR-026`)
+- [docs/DECISIONS.md](docs/DECISIONS.md) — Architecture Decision Records (`ADR-001`–`ADR-027`)
 - [docs/PROGRESS.md](docs/PROGRESS.md) & [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) — Live milestone status & remaining environment gates

@@ -164,7 +164,7 @@ class SafeBitmapDecoder @Inject constructor(@ApplicationContext private val cont
     }
 
     companion object {
-        const val MAX_OCR_EDGE_PX = 2560
+        const val MAX_OCR_EDGE_PX = 1920
         const val THUMB_MAX_EDGE_PX = 512
         const val THUMB_QUALITY = 75
         const val THUMBS_DIR = "thumbs"

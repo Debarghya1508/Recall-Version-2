@@ -104,6 +104,7 @@ class RecallCleanViewModelTest {
             testDispatcher.scheduler.advanceUntilIdle()
             val selectedState = awaitItem()
             assertThat(selectedState.selectedIds).containsExactly("extra_1")
+            assertThat(selectedState.selectedSavingsBytes).isEqualTo(90_000L)
             assertThat(deletedIds).isEmpty()
 
             viewModel.openDeleteConfirmation()
@@ -111,6 +112,51 @@ class RecallCleanViewModelTest {
             testDispatcher.scheduler.advanceUntilIdle()
             expectMostRecentItem()
             assertThat(deletedIds).containsExactly("extra_1")
+        }
+    }
+
+    @Test
+    fun `selectAllExtrasInTab selects all non-best duplicates across exact groups`() = runTest {
+        val exactA = DuplicateCluster(
+            id = "ex_1",
+            groupType = CleanupGroupType.EXACT_DUPLICATE,
+            reasonSummary = "Identical SHA-256",
+            items = listOf(
+                CleanupCandidateItem(summary("keep_a"), 150_000L, 1080, 2400, "1080×2400", true, 1.0f),
+                CleanupCandidateItem(summary("dup_a1"), 150_000L, 1080, 2400, "1080×2400", false, 1.0f),
+                CleanupCandidateItem(summary("dup_a2"), 150_000L, 1080, 2400, "1080×2400", false, 1.0f),
+            ),
+            potentialSavingsBytes = 300_000L,
+        )
+        val flow = MutableStateFlow(CleanupOverview(listOf(exactA), emptyList(), emptyList(), 300_000L))
+        val repo = object : DuplicateRepository {
+            override fun observeCleanupOverview(includeSensitive: Boolean) = flow
+            override suspend fun scanDuplicatesAndClutter(includeSensitive: Boolean) = AppResult.Success(1)
+            override suspend fun dismissGroup(groupId: String) = AppResult.Success(Unit)
+            override suspend fun markDeleteCandidates(ids: List<String>, deleteSystemMedia: Boolean) =
+                AppResult.Success(CleanupResult(0, 0L))
+        }
+        val prefs = object : UserPreferencesRepository {
+            override val preferences: Flow<UserPreferences> = MutableStateFlow(UserPreferences())
+            override suspend fun setOnboardingCompleted(completed: Boolean) = Unit
+            override suspend fun setThemeMode(mode: ThemeMode) = Unit
+            override suspend fun setBiometricLockEnabled(enabled: Boolean) = Unit
+            override suspend fun setLockTimeoutSeconds(seconds: Int) = Unit
+            override suspend fun setIncludeSensitiveInSearch(include: Boolean) = Unit
+            override suspend fun setAutoImportScreenshots(enabled: Boolean) = Unit
+            override suspend fun setAutoImportScope(scope: com.recall.app.core.model.AutoImportScope) = Unit
+            override suspend fun clearAll() = Unit
+        }
+        val viewModel = RecallCleanViewModel(repo, prefs)
+        viewModel.uiState.test {
+            awaitItem()
+            testDispatcher.scheduler.advanceUntilIdle()
+            awaitItem()
+            viewModel.selectAllExtrasInTab(0)
+            testDispatcher.scheduler.advanceUntilIdle()
+            val updated = awaitItem()
+            assertThat(updated.selectedIds).containsExactly("dup_a1", "dup_a2")
+            assertThat(updated.selectedSavingsBytes).isEqualTo(300_000L)
         }
     }
 }

@@ -167,6 +167,8 @@ data class CleanupCandidateItem(
     val resolutionLabel: String,
     val isRecommendedKeep: Boolean,
     val similarityScore: Float,
+    val matchTags: List<String> = emptyList(),
+    val ocrExcerpt: String? = null,
 )
 
 data class DuplicateCluster(
@@ -189,4 +191,5 @@ data class CleanupOverview(
     val nearDuplicateGroups: List<DuplicateCluster>,
     val clutterItems: List<ClutterItem>,
     val totalReclaimableBytes: Long,
+    val dismissedGroupCount: Int = 0,
 )

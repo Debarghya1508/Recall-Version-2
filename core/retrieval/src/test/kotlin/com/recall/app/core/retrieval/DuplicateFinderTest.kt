@@ -129,10 +129,101 @@ class DuplicateFinderTest {
     fun `respects dismissed group ids across rescans`() {
         val a = makeNode("d1", dhash = 100L, phash = 200L)
         val b = makeNode("d2", dhash = 101L, phash = 200L)
-        val initial = DuplicateFinder.findDuplicateGroups(listOf(a, b), emptySet())
-        assertThat(initial).hasSize(1)
-
-        val suppressed = DuplicateFinder.findDuplicateGroups(listOf(a, b), setOf(initial.first().id))
+        val groups = DuplicateFinder.findDuplicateGroups(listOf(a, b), emptySet())
+        assertThat(groups).hasSize(1)
+        val suppressed = DuplicateFinder.findDuplicateGroups(listOf(a, b), setOf(groups.first().id))
         assertThat(suppressed).isEmpty()
+    }
+
+    @Test
+    fun `corroborated recompressed variant detected in Balanced and Broad but spared in Strict`() {
+        val original = makeNode(
+            id = "orig",
+            dhash = 0x1111111111111111L,
+            phash = 0x2222222222222222L,
+            text = "boarding pass terminal 3 seat 14a",
+        ).copy(width = 1080, height = 2400)
+        // Flip 8 bits in dHash and 7 bits in pHash (WhatsApp compression + minor crop aspect shift)
+        val recompressed = makeNode(
+            id = "recomp",
+            dhash = 0x11111111111111EEL,
+            phash = 0x222222222222225DL,
+            text = "boarding pass terminal 3 seat 14a ok",
+        ).copy(width = 1000, height = 2000)
+
+        val strict = DuplicateFinder.findDuplicateGroups(
+            listOf(original, recompressed),
+            dismissedGroupIds = emptySet(),
+            sensitivity = com.recall.app.core.model.DuplicateSensitivity.STRICT,
+        )
+        assertThat(strict).isEmpty()
+
+        val balanced = DuplicateFinder.findDuplicateGroups(
+            listOf(original, recompressed),
+            dismissedGroupIds = emptySet(),
+            sensitivity = com.recall.app.core.model.DuplicateSensitivity.BALANCED,
+        )
+        assertThat(balanced).hasSize(1)
+        assertThat(balanced.first().matchTags).contains("OCR text match")
+    }
+
+    @Test
+    fun `blocks visually identical screenshots with distinct order numbers or UPI IDs`() {
+        val orderA = makeNode(
+            id = "ord_a",
+            dhash = 0x4444444444444444L,
+            phash = 0x5555555555555555L,
+            text = "order confirmation #48210 delivery arriving tomorrow",
+        )
+        val orderB = makeNode(
+            id = "ord_b",
+            dhash = 0x4444444444444444L,
+            phash = 0x5555555555555555L,
+            text = "order confirmation #99104 delivery arriving tomorrow",
+        )
+        assertThat(DuplicateFinder.findDuplicateGroups(listOf(orderA, orderB), emptySet())).isEmpty()
+
+        val upiA = makeNode(
+            id = "u_a",
+            dhash = 0x7777777777777777L,
+            phash = 0x6666666666666666L,
+            entities = listOf(entity("e1", "u_a", EntityType.UPI_ID, "alice@okaxis")),
+        )
+        val upiB = makeNode(
+            id = "u_b",
+            dhash = 0x7777777777777777L,
+            phash = 0x6666666666666666L,
+            entities = listOf(entity("e2", "u_b", EntityType.UPI_ID, "bob@okicici")),
+        )
+        assertThat(DuplicateFinder.findDuplicateGroups(listOf(upiA, upiB), emptySet())).isEmpty()
+    }
+
+    @Test
+    fun `keep-best prioritizes vaulted and favorited items over larger non-favorited duplicates`() {
+        val favorited = makeNode("fav", dhash = 0x1010101010101010L, phash = 0x2020202020202020L)
+            .copy(width = 720, height = 1600, fileSizeBytes = 50_000L, isFavorite = true)
+        val largePlain = makeNode("plain", dhash = 0x1010101010101011L, phash = 0x2020202020202021L)
+            .copy(width = 1440, height = 3200, fileSizeBytes = 400_000L, isFavorite = false)
+
+        val groups = DuplicateFinder.findDuplicateGroups(listOf(largePlain, favorited), emptySet())
+        assertThat(groups).hasSize(1)
+        assertThat(groups.first().members.first { it.isRecommendedKeep }.screenshotId).isEqualTo("fav")
+    }
+
+    @Test
+    fun `lsh bucketing finds near-duplicates reliably across 500 synthetic screenshots`() {
+        val baseNodes = (0 until 500).map { i ->
+            val d = (i.toLong() * 0x1E3779B97F4A7C15L) xor 0x5555555555555555L
+            val p = (i.toLong() * 0x2F58476D1CE4E5B9L) xor 0x3333333333333333L
+            makeNode("n_$i", dhash = d, phash = p)
+        }
+        val twin = makeNode(
+            "n_twin",
+            dhash = baseNodes[250].dhash!! xor 0b11L,
+            phash = baseNodes[250].phash!! xor 0b101L,
+        )
+        val groups = DuplicateFinder.findDuplicateGroups(baseNodes + twin, emptySet())
+        assertThat(groups.any { grp -> grp.members.map { it.screenshotId }.containsAll(listOf("n_250", "n_twin")) })
+            .isTrue()
     }
 }

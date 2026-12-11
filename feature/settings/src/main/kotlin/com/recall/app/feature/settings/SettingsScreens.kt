@@ -47,11 +47,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.recall.app.core.datastore.ThemeMode
 import com.recall.app.core.model.AutoImportScope
+import com.recall.app.core.model.IndexDiagnostics
 import com.recall.app.core.model.MediaAccessLevel
 import com.recall.app.core.security.BiometricAuthHelper
 import com.recall.app.core.security.BiometricCapability
@@ -73,6 +75,9 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
+    val diagnostics by viewModel.diagnostics.collectAsStateWithLifecycle()
+    val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val mediaPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
@@ -81,8 +86,19 @@ fun SettingsScreen(
         viewModel.setAutoImportEnabled(granted)
     }
 
+    LaunchedEffect(Unit) {
+        viewModel.refreshDiagnostics()
+    }
+
+    LaunchedEffect(statusMsg) {
+        val msg = statusMsg ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.clearStatusMessage()
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = { RecallTopBar(title = "Settings", onNavigateBack = onBack) },
     ) { padding ->
         LazyColumn(
@@ -143,15 +159,24 @@ fun SettingsScreen(
                         modifier = Modifier.padding(RecallSpacing.lg),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(text = "Offline OCR Language Support", style = MaterialTheme.typography.titleMedium)
+                        Text(text = "Offline AI & OCR Support", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "Supported: Latin & Devanagari (bundled ML Kit v2).\n" +
-                                "Not supported in v1.0: Bengali and other non-Latin/Devanagari scripts.",
+                            text = "Supported offline: Latin & Devanagari OCR, ML Kit Image Labeling, " +
+                                "QR/Barcode/Wi-Fi decoding, and MiniLM semantic search.\n" +
+                                "Not supported yet: Bengali and non-Latin/Devanagari script OCR.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
+            }
+
+            item {
+                LibraryDiagnosticsCard(
+                    diagnostics = diagnostics,
+                    onSyncNow = viewModel::syncMediaNow,
+                    onTrimCache = viewModel::trimThumbnailCache,
+                )
             }
 
             item {
@@ -544,6 +569,45 @@ private fun ToggleSettingRow(
                 )
             }
             Switch(checked = checked, onCheckedChange = onCheckedChange)
+        }
+    }
+}
+
+@Composable
+private fun LibraryDiagnosticsCard(diagnostics: IndexDiagnostics, onSyncNow: () -> Unit, onTrimCache: () -> Unit) {
+    val locale = LocalLocale.current.platformLocale
+    val cacheMb = diagnostics.appPrivateCacheBytes / (1024.0 * 1024.0)
+    val cacheText = if (cacheMb >= 1.0) {
+        String.format(locale, "%.1f MB", cacheMb)
+    } else {
+        "${diagnostics.appPrivateCacheBytes / 1024L} KB"
+    }
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, RecallThemeTokens.extendedColors.hairlineBorder),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(RecallSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
+        ) {
+            Text(text = "Library & Index Diagnostics", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "Indexed: ${diagnostics.indexedCount} • Vectors: ${diagnostics.embeddingCount} • " +
+                    "Vaulted: ${diagnostics.vaultedCount} • Missing: ${diagnostics.unavailableCount}\n" +
+                    "App cache & thumbnails: $cacheText",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(RecallSpacing.sm)) {
+                OutlinedButton(onClick = onSyncNow) {
+                    Text("Sync Media Now")
+                }
+                OutlinedButton(onClick = onTrimCache) {
+                    Text("Trim Cache")
+                }
+            }
         }
     }
 }

@@ -3,7 +3,9 @@ package com.recall.app.core.retrieval
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import com.recall.app.core.ai.PerceptualHasher
 import com.recall.app.core.common.DefaultDispatcher
 import com.recall.app.core.common.IoDispatcher
@@ -25,6 +27,7 @@ import com.recall.app.core.model.CleanupResult
 import com.recall.app.core.model.ClutterItem
 import com.recall.app.core.model.DuplicateCluster
 import com.recall.app.core.model.DuplicateRepository
+import com.recall.app.core.model.DuplicateSensitivity
 import com.recall.app.core.model.IndexingStatus
 import com.recall.app.core.model.MediaStatus
 import com.recall.app.core.model.ScreenshotRepository
@@ -60,46 +63,58 @@ class DuplicateRepositoryImpl @Inject constructor(
         duplicateDao.observeActiveGroups(),
         duplicateDao.observeAllGroupMembers(),
         duplicateDao.observeCleanupRows(includeSensitive),
-    ) { groups, members, rows ->
-        Triple(groups, members, rows)
-    }.mapLatest { (groups, members, rows) ->
+        duplicateDao.observeDismissedGroupCount(),
+    ) { groups, members, rows, dismissedCount ->
+        OverviewInput(groups, members, rows, dismissedCount)
+    }.mapLatest { input ->
         withContext(ioDispatcher) {
-            buildOverview(groups, members, rows, includeSensitive)
+            buildOverview(
+                groups = input.groups,
+                members = input.members,
+                rows = input.rows,
+                dismissedCount = input.dismissedCount,
+                includeSensitive = includeSensitive,
+            )
         }
     }
 
     override suspend fun scanDuplicatesAndClutter(includeSensitive: Boolean): AppResult<Int> =
-        withContext(ioDispatcher) {
-            runCatching {
-                backfillMissingHashes()
-                val rows = duplicateDao.loadCleanupRows(includeSensitive)
-                val nodes = hydrateNodes(rows, includeSensitive)
-                val dismissedIds = duplicateDao.findDismissedGroupIds().toSet()
+        scanDuplicatesAndClutter(includeSensitive, DuplicateSensitivity.BALANCED)
 
-                val detected = withContext(defaultDispatcher) {
-                    DuplicateFinder.findDuplicateGroups(nodes, dismissedIds)
-                }
+    override suspend fun scanDuplicatesAndClutter(
+        includeSensitive: Boolean,
+        sensitivity: DuplicateSensitivity,
+    ): AppResult<Int> = withContext(ioDispatcher) {
+        runCatching {
+            backfillMissingHashes()
+            val rows = duplicateDao.loadCleanupRows(includeSensitive)
+            val nodes = hydrateNodes(rows, includeSensitive)
+            val dismissedIds = duplicateDao.findDismissedGroupIds().toSet()
 
-                val groupEntities = detected.map { grp ->
-                    DuplicateGroupEntity(id = grp.id, groupType = grp.groupType.name, dismissed = false)
-                }
-                val memberRefs = detected.flatMap { grp ->
-                    grp.members.map { m ->
-                        DuplicateGroupMemberCrossRef(
-                            groupId = grp.id,
-                            screenshotId = m.screenshotId,
-                            isRecommendedKeep = m.isRecommendedKeep,
-                            similarityScore = m.similarityScore,
-                        )
-                    }
-                }
-                duplicateDao.replaceActiveGroups(groupEntities, memberRefs)
-                AppResult.Success(groupEntities.size)
-            }.getOrElse { error ->
-                logger.e(TAG, "Failed scanning duplicates", error)
-                AppResult.Failure(AppError.Unexpected("Unable to scan duplicates"))
+            val detected = withContext(defaultDispatcher) {
+                DuplicateFinder.findDuplicateGroups(nodes, dismissedIds, sensitivity)
             }
+
+            val groupEntities = detected.map { grp ->
+                DuplicateGroupEntity(id = grp.id, groupType = grp.groupType.name, dismissed = false)
+            }
+            val memberRefs = detected.flatMap { grp ->
+                grp.members.map { m ->
+                    DuplicateGroupMemberCrossRef(
+                        groupId = grp.id,
+                        screenshotId = m.screenshotId,
+                        isRecommendedKeep = m.isRecommendedKeep,
+                        similarityScore = m.similarityScore,
+                    )
+                }
+            }
+            duplicateDao.replaceActiveGroups(groupEntities, memberRefs)
+            AppResult.Success(groupEntities.size)
+        }.getOrElse { error ->
+            logger.e(TAG, "Failed scanning duplicates", error)
+            AppResult.Failure(AppError.Unexpected("Unable to scan duplicates"))
         }
+    }
 
     override suspend fun dismissGroup(groupId: String): AppResult<Unit> = withContext(ioDispatcher) {
         runCatching {
@@ -111,25 +126,46 @@ class DuplicateRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun restoreDismissedGroups(): AppResult<Int> = withContext(ioDispatcher) {
+        runCatching {
+            val restored = duplicateDao.restoreDismissedGroups()
+            AppResult.Success(restored)
+        }.getOrElse { error ->
+            logger.e(TAG, "Failed restoring dismissed duplicate groups", error)
+            AppResult.Failure(AppError.StorageIo("Unable to restore dismissed groups"))
+        }
+    }
+
     override suspend fun markDeleteCandidates(ids: List<String>, deleteSystemMedia: Boolean): AppResult<CleanupResult> =
         screenshotRepository.deleteScreenshots(ids, deleteSystemMedia)
+
+    private data class OverviewInput(
+        val groups: List<DuplicateGroupEntity>,
+        val members: List<DuplicateGroupMemberCrossRef>,
+        val rows: List<CleanupScreenshotRow>,
+        val dismissedCount: Int,
+    )
 
     private suspend fun buildOverview(
         groups: List<DuplicateGroupEntity>,
         members: List<DuplicateGroupMemberCrossRef>,
         rows: List<CleanupScreenshotRow>,
+        dismissedCount: Int,
         includeSensitive: Boolean,
     ): CleanupOverview {
         val rowById = rows.associateBy { it.id }
         val membersByGroup = members.groupBy { it.groupId }
+        val nodes = hydrateNodes(rows, includeSensitive)
+        val excerptById = nodes.associate { node ->
+            node.id to node.normalizedText.take(160).takeIf { it.isNotBlank() && !node.isSensitive }
+        }
 
         val mappedGroups = groups.mapNotNull { group ->
-            mapDuplicateGroup(group, membersByGroup[group.id].orEmpty(), rowById)
+            mapDuplicateGroup(group, membersByGroup[group.id].orEmpty(), rowById, excerptById)
         }
         val exactGroups = mappedGroups.filter { it.groupType == CleanupGroupType.EXACT_DUPLICATE }
         val nearGroups = mappedGroups.filter { it.groupType == CleanupGroupType.NEAR_DUPLICATE }
 
-        val nodes = hydrateNodes(rows, includeSensitive)
         val clutterList = withContext(defaultDispatcher) {
             DuplicateFinder.findClutter(nodes, timeProvider.nowEpochMs())
         }.mapNotNull { detected ->
@@ -149,6 +185,7 @@ class DuplicateRepositoryImpl @Inject constructor(
             nearDuplicateGroups = nearGroups,
             clutterItems = clutterList,
             totalReclaimableBytes = duplicateSavings + clutterSavings,
+            dismissedGroupCount = dismissedCount,
         )
     }
 
@@ -156,9 +193,14 @@ class DuplicateRepositoryImpl @Inject constructor(
         group: DuplicateGroupEntity,
         refs: List<DuplicateGroupMemberCrossRef>,
         rowById: Map<String, CleanupScreenshotRow>,
+        excerptById: Map<String, String?>,
     ): DuplicateCluster? {
         val items = refs.mapNotNull { ref ->
             val row = rowById[ref.screenshotId] ?: return@mapNotNull null
+            val tags = buildList {
+                if (row.isVaulted) add("Vaulted")
+                if (row.isFavorite) add("Favorite")
+            }
             CleanupCandidateItem(
                 screenshot = row.toSummary(),
                 fileSizeBytes = row.fileSizeBytes,
@@ -167,6 +209,8 @@ class DuplicateRepositoryImpl @Inject constructor(
                 resolutionLabel = if (row.width > 0 && row.height > 0) "${row.width}×${row.height}" else "Unknown",
                 isRecommendedKeep = ref.isRecommendedKeep,
                 similarityScore = ref.similarityScore,
+                matchTags = tags,
+                ocrExcerpt = excerptById[row.id],
             )
         }
         if (items.size < 2) return null
@@ -177,7 +221,7 @@ class DuplicateRepositoryImpl @Inject constructor(
             "Identical SHA-256 file fingerprint"
         } else {
             val pct = (items.first().similarityScore * 100).toInt().coerceIn(0, 100)
-            "Visual match (~$pct% perceptual similarity)"
+            "Multi-signal perceptual match (~$pct%)"
         }
         val savings = items.filterNot { it.isRecommendedKeep }.sumOf { it.fileSizeBytes }
         return DuplicateCluster(
@@ -223,6 +267,8 @@ class DuplicateRepositoryImpl @Inject constructor(
                 indexingStatus = row.indexingStatus,
                 entities = entitiesById[row.id].orEmpty(),
                 normalizedText = textById[row.id].orEmpty(),
+                colorSignature = row.colorSignature,
+                isVaulted = row.isVaulted,
             )
         }
     }
@@ -242,14 +288,35 @@ class DuplicateRepositoryImpl @Inject constructor(
     }
 
     private fun decodeSmallBitmap(row: CleanupHashSourceRow): Bitmap? = runCatching {
-        val opts = BitmapFactory.Options().apply { inSampleSize = BACKFILL_SAMPLE_SIZE }
+        val thumbFile = row.thumbnailPath?.let(::File)?.takeIf { it.exists() }
+        if (thumbFile != null) {
+            return@runCatching BitmapFactory.decodeFile(thumbFile.absolutePath)
+        }
         val privateFile = row.privateMediaPath?.let(::File)?.takeIf { it.exists() }
         if (privateFile != null) {
-            BitmapFactory.decodeFile(privateFile.absolutePath, opts)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val src = ImageDecoder.createSource(privateFile)
+                ImageDecoder.decodeBitmap(src) { decoder, _, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.setTargetSampleSize(BACKFILL_SAMPLE_SIZE)
+                }
+            } else {
+                val opts = BitmapFactory.Options().apply { inSampleSize = BACKFILL_SAMPLE_SIZE }
+                BitmapFactory.decodeFile(privateFile.absolutePath, opts)
+            }
         } else {
             val uri = row.sourceUri?.let(Uri::parse) ?: return null
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, opts)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val src = ImageDecoder.createSource(context.contentResolver, uri)
+                ImageDecoder.decodeBitmap(src) { decoder, _, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.setTargetSampleSize(BACKFILL_SAMPLE_SIZE)
+                }
+            } else {
+                val opts = BitmapFactory.Options().apply { inSampleSize = BACKFILL_SAMPLE_SIZE }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, opts)
+                }
             }
         }
     }.getOrNull()

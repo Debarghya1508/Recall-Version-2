@@ -130,9 +130,42 @@ data class CleanupScreenshotRow(
     val isFavorite: Boolean,
     val isSensitive: Boolean,
     val isDemo: Boolean,
+    val colorSignature: ByteArray? = null,
+    val isVaulted: Boolean = false,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is CleanupScreenshotRow) return false
+        return id == other.id &&
+            sha256 == other.sha256 &&
+            mediaStatus == other.mediaStatus &&
+            dhash == other.dhash &&
+            phash == other.phash &&
+            isFavorite == other.isFavorite &&
+            isSensitive == other.isSensitive &&
+            isVaulted == other.isVaulted &&
+            (colorSignature?.contentEquals(other.colorSignature ?: byteArrayOf()) ?: (other.colorSignature == null))
+    }
+
+    override fun hashCode(): Int = id.hashCode() * 31 + sha256.hashCode()
+}
+
+data class CleanupHashSourceRow(
+    val id: String,
+    val privateMediaPath: String?,
+    val sourceUri: String?,
+    val thumbnailPath: String? = null,
 )
 
-data class CleanupHashSourceRow(val id: String, val privateMediaPath: String?, val sourceUri: String?)
+data class MediaStoreUriRow(val id: String, val sourceUri: String, val mediaStatus: String)
+
+data class IndexDiagnosticsRow(
+    val indexedCount: Int,
+    val vaultedCount: Int,
+    val embeddingCount: Int,
+    val unavailableCount: Int,
+    val indexedMediaBytes: Long,
+)
 
 @Dao
 interface CollectionDao {
@@ -576,6 +609,12 @@ interface DuplicateDao {
     @Query("SELECT * FROM duplicate_group_members")
     fun observeAllGroupMembers(): Flow<List<DuplicateGroupMemberCrossRef>>
 
+    @Query("SELECT COUNT(*) FROM duplicate_groups WHERE dismissed = 1")
+    fun observeDismissedGroupCount(): Flow<Int>
+
+    @Query("DELETE FROM duplicate_groups WHERE dismissed = 1")
+    suspend fun restoreDismissedGroups(): Int
+
     @Query("SELECT id FROM duplicate_groups WHERE dismissed = 1")
     suspend fun findDismissedGroupIds(): List<String>
 
@@ -598,7 +637,8 @@ interface DuplicateDao {
                indexing_status AS indexingStatus, captured_at_ms AS capturedAtMs,
                content_date_ms AS contentDateMs, dhash, phash, width, height,
                file_size_bytes AS fileSizeBytes, is_favorite AS isFavorite,
-               is_sensitive AS isSensitive, is_demo AS isDemo
+               is_sensitive AS isSensitive, is_demo AS isDemo,
+               color_signature AS colorSignature, is_vaulted AS isVaulted
         FROM screenshots
         WHERE (:includeSensitive = 1 OR is_sensitive = 0)
         ORDER BY captured_at_ms DESC
@@ -613,7 +653,8 @@ interface DuplicateDao {
                captured_at_ms AS capturedAtMs, content_date_ms AS contentDateMs,
                dhash, phash, width, height, file_size_bytes AS fileSizeBytes,
                is_favorite AS isFavorite, is_sensitive AS isSensitive, is_demo AS isDemo,
-               sha256, private_media_path AS privateMediaPath
+               sha256, private_media_path AS privateMediaPath,
+               color_signature AS colorSignature, is_vaulted AS isVaulted
         FROM screenshots
         WHERE (:includeSensitive = 1 OR is_sensitive = 0)
         ORDER BY captured_at_ms DESC
@@ -623,7 +664,8 @@ interface DuplicateDao {
 
     @Query(
         """
-        SELECT id, private_media_path AS privateMediaPath, source_uri AS sourceUri
+        SELECT id, private_media_path AS privateMediaPath, source_uri AS sourceUri,
+               thumbnail_path AS thumbnailPath
         FROM screenshots
         WHERE indexing_status = 'INDEXED' AND (dhash IS NULL OR phash IS NULL)
         """,
@@ -632,6 +674,18 @@ interface DuplicateDao {
 
     @Query("SELECT source_uri FROM screenshots WHERE source_uri IS NOT NULL")
     suspend fun findKnownSourceUris(): List<String>
+
+    @Query(
+        """
+        SELECT id, source_uri AS sourceUri, media_status AS mediaStatus
+        FROM screenshots
+        WHERE source_type = 'MEDIASTORE' AND source_uri IS NOT NULL AND is_vaulted = 0
+        """,
+    )
+    suspend fun findMediaStoreReconciliationRows(): List<MediaStoreUriRow>
+
+    @Query("UPDATE screenshots SET media_status = :status WHERE id IN (:ids)")
+    suspend fun markMediaStatusBatch(ids: List<String>, status: String)
 
     @Query("UPDATE screenshots SET dhash = :dhash, phash = :phash WHERE id = :id")
     suspend fun updatePerceptualHashes(id: String, dhash: Long, phash: Long)
@@ -796,4 +850,19 @@ interface VaultAndBatchDao {
         toMs: Long,
         limit: Int,
     ): List<String>
+
+    @Query(
+        """
+        SELECT COUNT(CASE WHEN indexing_status = 'INDEXED' THEN 1 END) AS indexedCount,
+               COUNT(CASE WHEN is_vaulted = 1 THEN 1 END) AS vaultedCount,
+               (SELECT COUNT(*) FROM embeddings) AS embeddingCount,
+               COUNT(CASE WHEN media_status != 'AVAILABLE' THEN 1 END) AS unavailableCount,
+               COALESCE(SUM(CASE WHEN indexing_status = 'INDEXED' THEN file_size_bytes ELSE 0 END), 0) AS indexedMediaBytes
+        FROM screenshots
+        """,
+    )
+    suspend fun loadIndexDiagnostics(): IndexDiagnosticsRow
+
+    @Query("SELECT id FROM screenshots")
+    suspend fun findAllScreenshotIds(): List<String>
 }

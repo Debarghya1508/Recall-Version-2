@@ -166,6 +166,10 @@ class SettingsViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
         assertThat(prefsFlow.value.lockTimeoutSeconds).isEqualTo(300)
 
+        viewModel.trimThumbnailCache()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertThat(viewModel.statusMessage.value).isNotNull()
+
         viewModel.wipeAllIndexData()
         testDispatcher.scheduler.advanceUntilIdle()
 

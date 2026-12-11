@@ -6,7 +6,9 @@ import com.recall.app.core.database.dao.SearchDao
 import com.recall.app.core.datastore.ThemeMode
 import com.recall.app.core.datastore.UserPreferences
 import com.recall.app.core.datastore.UserPreferencesRepository
+import com.recall.app.core.model.AppResult
 import com.recall.app.core.model.AutoImportScope
+import com.recall.app.core.model.IndexDiagnostics
 import com.recall.app.core.model.MediaAccessLevel
 import com.recall.app.core.model.MediaAutoSyncManager
 import com.recall.app.core.model.ScreenshotRepository
@@ -41,6 +43,52 @@ class SettingsViewModel @Inject constructor(
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private val _diagnostics = MutableStateFlow(IndexDiagnostics())
+    val diagnostics: StateFlow<IndexDiagnostics> = _diagnostics.asStateFlow()
+
+    init {
+        refreshDiagnostics()
+    }
+
+    fun refreshDiagnostics() {
+        viewModelScope.launch {
+            val res = screenshotRepository.getIndexDiagnostics()
+            if (res is AppResult.Success) {
+                _diagnostics.value = res.value
+            }
+        }
+    }
+
+    fun syncMediaNow() {
+        viewModelScope.launch {
+            if (mediaAutoSyncManager.currentAccessLevel() == MediaAccessLevel.NONE) {
+                _statusMessage.value = "Grant media access first to sync automatically."
+                return@launch
+            }
+            when (val res = mediaAutoSyncManager.syncNow()) {
+                is AppResult.Success -> {
+                    _statusMessage.value =
+                        "Scanned ${res.value.scannedCount} • Queued ${res.value.newlyQueuedCount} new"
+                    refreshDiagnostics()
+                }
+                is AppResult.Failure -> _statusMessage.value = res.error.message
+            }
+        }
+    }
+
+    fun trimThumbnailCache() {
+        viewModelScope.launch {
+            when (val res = screenshotRepository.trimThumbnailCache()) {
+                is AppResult.Success -> {
+                    val kb = res.value / 1024L
+                    _statusMessage.value = if (kb > 0L) "Cleared $kb KB of thumbnail cache." else "Cache already clean."
+                    refreshDiagnostics()
+                }
+                is AppResult.Failure -> _statusMessage.value = res.error.message
+            }
+        }
+    }
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { preferencesRepository.setThemeMode(mode) }

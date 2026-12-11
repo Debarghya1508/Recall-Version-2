@@ -48,3 +48,18 @@ interface BatchActionRepository {
 
     suspend fun batchSetSensitive(ids: List<String>, isSensitive: Boolean): AppResult<Int>
 }
+
+enum class DuplicateSensitivity {
+    STRICT,
+    BALANCED,
+    BROAD,
+}
+
+data class IndexDiagnostics(
+    val indexedCount: Int = 0,
+    val vaultedCount: Int = 0,
+    val embeddingCount: Int = 0,
+    val unavailableCount: Int = 0,
+    val indexedMediaBytes: Long = 0L,
+    val appPrivateCacheBytes: Long = 0L,
+)

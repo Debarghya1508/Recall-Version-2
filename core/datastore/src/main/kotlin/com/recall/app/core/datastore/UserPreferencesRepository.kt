@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.recall.app.core.model.AutoImportScope
+import com.recall.app.core.model.DuplicateSensitivity
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -37,6 +38,7 @@ data class UserPreferences(
     val includeSensitiveInSearch: Boolean = false,
     val autoImportScreenshots: Boolean = true,
     val autoImportScope: AutoImportScope = AutoImportScope.ALL_PHOTOS,
+    val duplicateSensitivity: DuplicateSensitivity = DuplicateSensitivity.BALANCED,
 )
 
 interface UserPreferencesRepository {
@@ -56,6 +58,8 @@ interface UserPreferencesRepository {
 
     suspend fun setAutoImportScope(scope: AutoImportScope)
 
+    suspend fun setDuplicateSensitivity(sensitivity: DuplicateSensitivity) = Unit
+
     suspend fun clearAll()
 }
 
@@ -70,6 +74,7 @@ class DataStoreUserPreferencesRepository @Inject constructor(@param:ApplicationC
         val includeSensitiveInSearch = booleanPreferencesKey("include_sensitive_in_search")
         val autoImportScreenshots = booleanPreferencesKey("auto_import_screenshots")
         val autoImportScope = stringPreferencesKey("auto_import_scope")
+        val duplicateSensitivity = stringPreferencesKey("duplicate_sensitivity")
     }
 
     override val preferences: Flow<UserPreferences> = context.recallDataStore.data.map { prefs ->
@@ -85,6 +90,9 @@ class DataStoreUserPreferencesRepository @Inject constructor(@param:ApplicationC
             autoImportScope = prefs[Keys.autoImportScope]
                 ?.let { runCatching { AutoImportScope.valueOf(it) }.getOrNull() }
                 ?: AutoImportScope.ALL_PHOTOS,
+            duplicateSensitivity = prefs[Keys.duplicateSensitivity]
+                ?.let { runCatching { DuplicateSensitivity.valueOf(it) }.getOrNull() }
+                ?: DuplicateSensitivity.BALANCED,
         )
     }
 
@@ -114,6 +122,10 @@ class DataStoreUserPreferencesRepository @Inject constructor(@param:ApplicationC
 
     override suspend fun setAutoImportScope(scope: AutoImportScope) {
         context.recallDataStore.edit { it[Keys.autoImportScope] = scope.name }
+    }
+
+    override suspend fun setDuplicateSensitivity(sensitivity: DuplicateSensitivity) {
+        context.recallDataStore.edit { it[Keys.duplicateSensitivity] = sensitivity.name }
     }
 
     override suspend fun clearAll() {

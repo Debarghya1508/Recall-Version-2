@@ -7,6 +7,7 @@ import com.recall.app.core.common.RecallLogger
 import com.recall.app.core.database.dao.CollectionDao
 import com.recall.app.core.database.dao.DuplicateDao
 import com.recall.app.core.database.dao.ScreenshotDao
+import com.recall.app.core.database.dao.VaultAndBatchDao
 import com.recall.app.core.database.entity.OcrBlockEntity
 import com.recall.app.core.database.entity.OcrDocumentEntity
 import com.recall.app.core.database.entity.ScreenshotEntity
@@ -15,6 +16,7 @@ import com.recall.app.core.model.AppResult
 import com.recall.app.core.model.BatchActionRepository
 import com.recall.app.core.model.CleanupResult
 import com.recall.app.core.model.CollectionRepository
+import com.recall.app.core.model.IndexDiagnostics
 import com.recall.app.core.model.IndexingJobStatus
 import com.recall.app.core.model.IndexingStatus
 import com.recall.app.core.model.MediaAutoSyncManager
@@ -48,6 +50,7 @@ class ScreenshotRepositoryImpl @Inject constructor(
     private val screenshotDao: ScreenshotDao,
     private val collectionDao: CollectionDao,
     private val duplicateDao: DuplicateDao,
+    private val vaultAndBatchDao: VaultAndBatchDao,
     private val ingestionCoordinator: MediaIngestionCoordinator,
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
@@ -156,6 +159,59 @@ class ScreenshotRepositoryImpl @Inject constructor(
             logger.e(TAG, "wipeAllIndexData failed", error)
             AppResult.Failure(AppError.StorageIo("Failed wiping Recall data"))
         }
+    }
+
+    override suspend fun getIndexDiagnostics(): AppResult<IndexDiagnostics> = withContext(ioDispatcher) {
+        runCatching {
+            val row = vaultAndBatchDao.loadIndexDiagnostics()
+            val cacheBytes = dirSizeBytes(File(context.filesDir, SafeBitmapDecoder.THUMBS_DIR)) +
+                dirSizeBytes(File(context.filesDir, SafeBitmapDecoder.MEDIA_DIR)) +
+                dirSizeBytes(File(context.cacheDir, "recall_image_cache"))
+            AppResult.Success(
+                IndexDiagnostics(
+                    indexedCount = row.indexedCount,
+                    vaultedCount = row.vaultedCount,
+                    embeddingCount = row.embeddingCount,
+                    unavailableCount = row.unavailableCount,
+                    indexedMediaBytes = row.indexedMediaBytes,
+                    appPrivateCacheBytes = cacheBytes,
+                ),
+            )
+        }.getOrElse { error ->
+            logger.e(TAG, "getIndexDiagnostics failed", error)
+            AppResult.Failure(AppError.StorageIo("Unable to load index diagnostics"))
+        }
+    }
+
+    override suspend fun trimThumbnailCache(): AppResult<Long> = withContext(ioDispatcher) {
+        runCatching {
+            var reclaimed = 0L
+            val validIds = vaultAndBatchDao.findAllScreenshotIds().toHashSet()
+            val thumbsDir = File(context.filesDir, SafeBitmapDecoder.THUMBS_DIR)
+            if (thumbsDir.isDirectory) {
+                thumbsDir.listFiles().orEmpty().forEach { file ->
+                    val stem = file.nameWithoutExtension
+                    if (stem !in validIds && file.isFile) {
+                        reclaimed += file.length()
+                        file.delete()
+                    }
+                }
+            }
+            val coilCache = File(context.cacheDir, "recall_image_cache")
+            if (coilCache.isDirectory) {
+                reclaimed += dirSizeBytes(coilCache)
+                coilCache.deleteRecursively()
+            }
+            AppResult.Success(reclaimed)
+        }.getOrElse { error ->
+            logger.e(TAG, "trimThumbnailCache failed", error)
+            AppResult.Failure(AppError.StorageIo("Unable to clear thumbnail cache"))
+        }
+    }
+
+    private fun dirSizeBytes(dir: File): Long {
+        if (!dir.exists()) return 0L
+        return if (dir.isFile) dir.length() else dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 
     private fun OcrDocumentEntity.toModel(blocks: List<OcrBlockEntity>): OcrDocument {

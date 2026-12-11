@@ -1,6 +1,6 @@
 # Project Progress Log — Recall
 
-> **Current Phase:** v1.1 Power Pack Complete (Built on Phases 0–14 Baseline)  
+> **Current Phase:** v1.2.0 Production Hardening & LSH Duplicate Engine Complete (Built on Phases 0–14 + Power Pack)  
 > **Last Updated:** 2026-12-11  
 > **Workspace:** `c:\Users\rikde\Desktop\recall v2`  
 > **GitHub Remote:** `https://github.com/Debarghya1508/Recall-Version-2`
@@ -29,7 +29,24 @@
 
 ---
 
-## 2. Full Power Pack (`ADR-026`, v1.1) Verification Results (Observed)
+## 2. v1.2.0 (`ADR-027`) Verification Results (Observed)
+
+- **Duplicate Engine, Recall Clean UX & Production Hardening:**
+  - **LSH Duplicate Engine (`DuplicateFinder.kt` + `DuplicateRepositoryImpl.kt`):** Replaced quadratic $O(N^2)$ pair scan with 8-band 16-bit LSH bucketing, EXIF-aware backfill decoding (`thumbnailPath` / `ImageDecoder`), `STRICT` / `BALANCED` / `BROAD` sensitivity tiers (`UserPreferencesRepository`), OCR/palette corroboration for recompressed/lightly cropped variants, `UPI_ID` / `QR_CODE` / `BARCODE` / `PHONE` & numeric OTP/order-ID conflict guardrails, and `Vaulted > Favorite > Entities > Resolution` keep-best ranking.
+  - **Recall Clean UX (`RecallCleanScreen.kt` + `RecallCleanViewModel.kt`):** Added sensitivity chips (`Strict` / `Balanced` / `Broad`), one-tap `Select All Extras`, side-by-side `Compare Candidates` dialog with OCR excerpt, live byte savings inside `Remove (N • size)`, and dismissed group restore.
+  - **MediaStore Reconciliation, Coil Tuning & Memory Fix:** Added full-scan deletion reconciliation (`MEDIA_UNAVAILABLE` / restored `AVAILABLE`), `SingletonImageLoader.Factory` (`20%` RAM + `64 MB` offline disk cache), `versionCode = 2` (`1.2.0`), ProGuard AI keeps, Settings `Library & Index Diagnostics` (`Sync Media Now` + `Trim Cache`), and fixed a `1.68 GB` real-device `Native Heap` / `JpegOal` contention spike via `Semaphore(1)` in [IndexScreenshotWorker.kt](../core/media/src/main/kotlin/com/recall/app/core/media/IndexScreenshotWorker.kt), `MAX_OCR_EDGE_PX = 1920`, and WorkManager `FixedThreadPool(2)`.
+- **Full v1.2.0 Gradle & Physical Hardware Gate (`OPPO CPH2737`, `arm64-v8a`, SDK 36):**
+  - `.\gradlew.bat ktlintCheck detekt :core:model:test testDebugUnitTest :core:database:connectedDebugAndroidTest :core:ai:connectedDebugAndroidTest :core:retrieval:connectedDebugAndroidTest :app:assembleRelease :app:bundleRelease lintDebug --no-daemon` -> **`BUILD SUCCESSFUL`** (exit `0`, `2140` tasks, `4m 49s`).
+  - **`107` unit & Robolectric tests across `45` suites (`0` failures, `0` skipped, `0` errors)**.
+  - **`5` physical `OPPO CPH2737` instrumentation tests across `3` suites (`0` failures)**: `LiteRtTextEmbedderTest` (`1/1`, `1.92s`), `ScreenshotDaoTest` incl. `MIGRATION_1_2` (`3/3`, `1.159s`), `HybridSearchBenchmarkTest` (`1/1`, `12.716s`).
+- **Release Bundle & Physical `OPPO CPH2737` Memory Profile:**
+  - `app-release.aab`: **`82.38 MB`** (`86,382,371` bytes across all 4 ABIs); compressed `arm64-v8a` estimate **`~39.75 MB`** (`assets 24.28 + dex 2.86 + arm64 12.20 + res 0.40 MB`), `< 60 MB` Play target.
+  - Merged release `AndroidManifest.xml`: `versionCode="2"`, `versionName="1.2.0"`, **0** forbidden `<uses-permission>` declarations (`INTERNET`, `ACCESS_NETWORK_STATE`, `USE_EXACT_ALARM`).
+  - Physical **`OPPO CPH2737`** R8 cold start: **`756 ms`** (`WaitTime: 775 ms`), active-ingestion `Native Heap` reduced from **`1,687,956 KB`** (`1.68 GB`) to **`291,992 KB` (`~285 MB`)**, `TOTAL PSS: 428,065 KB` (`~418 MB`), **`0` `JpegOal` codec timeouts**, and **`0` app crashes**.
+
+---
+
+## 3. Full Power Pack (`ADR-026`, v1.1) Baseline Results (Observed)
 
 - **Capabilities Shipped:**
   - **On-Device Vision AI & QR/Barcode Lens:** ML Kit Image Labeling (`17.0.9`) + Barcode/QR Scanning (`17.3.0`, extracting `QR_CODE`, `BARCODE`, `WIFI_CONFIG`, UPI/URL) + `DominantColorAnalyzer` HSV palette extraction + `chunk_index = -2` MiniLM visual vectors + `VisualSimilarityScorer` (**Find Similar** sheet in Recall Lens) + OCR `"Share"` action.

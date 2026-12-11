@@ -1,6 +1,7 @@
 package com.recall.app.core.media
 
 import com.google.common.truth.Truth.assertThat
+import com.recall.app.core.database.dao.MediaStoreUriRow
 import com.recall.app.core.model.AutoImportScope
 import org.junit.Test
 
@@ -94,5 +95,26 @@ class MediaStorePhotoFilterTest {
         assertThat(
             MediaStorePhotoFilter.resolveCapturedAtMs(candidate(dateTakenMs = null)),
         ).isEqualTo(1_765_000_100_000L)
+    }
+
+    @Test
+    fun `reconcileStatusDiffs updates deleted and restored entries only on full scan`() {
+        val rows = listOf(
+            MediaStoreUriRow("id_keep", "content://media/external/images/media/1", "AVAILABLE"),
+            MediaStoreUriRow("id_deleted", "content://media/external/images/media/2", "AVAILABLE"),
+            MediaStoreUriRow("id_restored", "content://media/external/images/media/3", "MEDIA_UNAVAILABLE"),
+        )
+        val liveUris = setOf(
+            "content://media/external/images/media/1",
+            "content://media/external/images/media/3",
+        )
+
+        val partial = MediaStorePhotoFilter.reconcileStatusDiffs(rows, liveUris, fullScanCompleted = false)
+        assertThat(partial.first).isEmpty()
+        assertThat(partial.second).isEmpty()
+
+        val full = MediaStorePhotoFilter.reconcileStatusDiffs(rows, liveUris, fullScanCompleted = true)
+        assertThat(full.first).containsExactly("id_deleted")
+        assertThat(full.second).containsExactly("id_restored")
     }
 }

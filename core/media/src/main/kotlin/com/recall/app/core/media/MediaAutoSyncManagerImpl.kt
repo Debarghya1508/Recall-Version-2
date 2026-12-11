@@ -25,6 +25,7 @@ import com.recall.app.core.model.AutoImportScope
 import com.recall.app.core.model.AutoSyncSummary
 import com.recall.app.core.model.MediaAccessLevel
 import com.recall.app.core.model.MediaAutoSyncManager
+import com.recall.app.core.model.MediaStatus
 import com.recall.app.core.model.ScreenshotSourceType
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
@@ -123,6 +124,9 @@ class MediaAutoSyncManagerImpl @Inject constructor(
             runCatching {
                 val knownUris = duplicateDao.findKnownSourceUris().toHashSet()
                 val scanResult = queryUnindexedMedia(prefs.autoImportScope, knownUris)
+                if (scanResult.completedFullCursor && accessLevel == MediaAccessLevel.FULL) {
+                    reconcileDeletedMedia(scanResult.liveUris)
+                }
                 if (scanResult.sourcesToImport.isEmpty()) {
                     return@runCatching AppResult.Success(
                         AutoSyncSummary(
@@ -232,8 +236,30 @@ class MediaAutoSyncManagerImpl @Inject constructor(
         )
     }
 
+    private suspend fun reconcileDeletedMedia(liveUris: Set<String>) {
+        val existing = duplicateDao.findMediaStoreReconciliationRows()
+        val (toUnavailable, toAvailable) = MediaStorePhotoFilter.reconcileStatusDiffs(
+            existingRows = existing,
+            liveUris = liveUris,
+            fullScanCompleted = true,
+        )
+        toUnavailable.chunked(SQLITE_STATUS_BATCH).forEach { chunk ->
+            duplicateDao.markMediaStatusBatch(chunk, MediaStatus.MEDIA_UNAVAILABLE.name)
+        }
+        toAvailable.chunked(SQLITE_STATUS_BATCH).forEach { chunk ->
+            duplicateDao.markMediaStatusBatch(chunk, MediaStatus.AVAILABLE.name)
+        }
+        if (toUnavailable.isNotEmpty() || toAvailable.isNotEmpty()) {
+            logger.d(
+                TAG,
+                "Reconciled MediaStore entries unavailable=${toUnavailable.size} restored=${toAvailable.size}",
+            )
+        }
+    }
+
     private fun queryUnindexedMedia(scope: AutoImportScope, knownUris: Set<String>): MediaScanResult {
         val state = ScanAccumulator()
+        var completedFullCursor = false
         context.contentResolver.query(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             buildMediaProjection(),
@@ -245,24 +271,29 @@ class MediaAutoSyncManagerImpl @Inject constructor(
             while (cursor.moveToNext() && !state.hasMorePending) {
                 state.acceptCandidate(cols.readCandidate(cursor), scope, knownUris)
             }
+            completedFullCursor = !state.hasMorePending
         }
-        return state.toResult()
+        return state.toResult(completedFullCursor)
     }
 
     private class ScanAccumulator {
         private val sources = ArrayList<ImportedSource>()
+        private val liveUris = HashSet<String>()
         private var scannedCount = 0
         private var alreadyKnownCount = 0
         var hasMorePending = false
             private set
 
         fun acceptCandidate(candidate: MediaStoreCandidate, scope: AutoImportScope, knownUris: Set<String>) {
-            if (!MediaStorePhotoFilter.shouldImport(candidate, scope)) return
-            scannedCount++
             val contentUri = ContentUris.withAppendedId(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 candidate.mediaId,
             ).toString()
+            if (!candidate.isPending && !candidate.isTrashed && candidate.sizeBytes > 0L) {
+                liveUris.add(contentUri)
+            }
+            if (!MediaStorePhotoFilter.shouldImport(candidate, scope)) return
+            scannedCount++
 
             when {
                 contentUri in knownUris -> alreadyKnownCount++
@@ -277,7 +308,14 @@ class MediaAutoSyncManagerImpl @Inject constructor(
             }
         }
 
-        fun toResult(): MediaScanResult = MediaScanResult(sources, scannedCount, alreadyKnownCount, hasMorePending)
+        fun toResult(completedFullCursor: Boolean): MediaScanResult = MediaScanResult(
+            sourcesToImport = sources,
+            liveUris = liveUris,
+            scannedCount = scannedCount,
+            alreadyKnownCount = alreadyKnownCount,
+            hasMorePending = hasMorePending,
+            completedFullCursor = completedFullCursor,
+        )
     }
 
     private fun buildMediaProjection(): Array<String> = buildList {
@@ -334,15 +372,18 @@ class MediaAutoSyncManagerImpl @Inject constructor(
 
     private data class MediaScanResult(
         val sourcesToImport: List<ImportedSource>,
+        val liveUris: Set<String>,
         val scannedCount: Int,
         val alreadyKnownCount: Int,
         val hasMorePending: Boolean,
+        val completedFullCursor: Boolean,
     )
 
     companion object {
         const val MAX_BATCH_PER_SYNC = 250
+        private const val SQLITE_STATUS_BATCH = 400
         private const val OBSERVER_DEBOUNCE_MS = 1_500L
-        private const val WORK_TAG_AUTOSYNC = "recall_autosync"
+        private const val WORK_TAG_AUTOSYNC = "recall_auto_mediastore"
         private const val TAG = "MediaAutoSync"
     }
 }

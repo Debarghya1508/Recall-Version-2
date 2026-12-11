@@ -16,6 +16,10 @@ interface ScreenshotRepository {
     suspend fun deleteScreenshots(ids: List<String>, deleteSystemMedia: Boolean): AppResult<CleanupResult>
 
     suspend fun wipeAllIndexData(): AppResult<Unit>
+
+    suspend fun getIndexDiagnostics(): AppResult<IndexDiagnostics> = AppResult.Success(IndexDiagnostics())
+
+    suspend fun trimThumbnailCache(): AppResult<Long> = AppResult.Success(0L)
 }
 
 interface SearchRepository {
@@ -109,7 +113,14 @@ interface DuplicateRepository {
 
     suspend fun scanDuplicatesAndClutter(includeSensitive: Boolean): AppResult<Int>
 
+    suspend fun scanDuplicatesAndClutter(
+        includeSensitive: Boolean,
+        sensitivity: DuplicateSensitivity,
+    ): AppResult<Int> = scanDuplicatesAndClutter(includeSensitive)
+
     suspend fun dismissGroup(groupId: String): AppResult<Unit>
+
+    suspend fun restoreDismissedGroups(): AppResult<Int> = AppResult.Success(0)
 
     suspend fun markDeleteCandidates(ids: List<String>, deleteSystemMedia: Boolean): AppResult<CleanupResult>
 }

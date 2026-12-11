@@ -26,13 +26,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -68,6 +71,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.recall.app.core.model.CleanupCandidateItem
 import com.recall.app.core.model.ClutterItem
 import com.recall.app.core.model.DuplicateCluster
+import com.recall.app.core.model.DuplicateSensitivity
 import com.recall.app.core.ui.components.RecallEmptyState
 import com.recall.app.core.ui.components.RecallTopBar
 import com.recall.app.core.ui.components.ScreenshotThumbnailBox
@@ -134,6 +138,7 @@ fun RecallCleanScreen(
             if (state.selectedCount > 0) {
                 CleanupActionBar(
                     selectedCount = state.selectedCount,
+                    selectedSavingsBytes = state.selectedSavingsBytes,
                     onClear = viewModel::clearSelection,
                     onConfirmDelete = viewModel::openDeleteConfirmation,
                 )
@@ -148,6 +153,12 @@ fun RecallCleanScreen(
             if (state.isScanning) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
+            SensitivityControlsBar(
+                selected = state.sensitivity,
+                dismissedCount = state.overview.dismissedGroupCount,
+                onSelectSensitivity = viewModel::setSensitivity,
+                onRestoreDismissed = viewModel::restoreDismissedGroups,
+            )
             PrimaryTabRow(selectedTabIndex = selectedTab) {
                 tabs.forEachIndexed { index, title ->
                     Tab(
@@ -161,13 +172,28 @@ fun RecallCleanScreen(
                 selectedTab = selectedTab,
                 state = state,
                 onRescan = { viewModel.rescan(silent = false) },
+                onSelectAllExtras = { viewModel.selectAllExtrasInTab(selectedTab) },
                 onToggleSelect = viewModel::toggleSelection,
                 onSelectExtras = viewModel::selectNonBestInGroup,
+                onCompareCluster = viewModel::openComparison,
                 onDismissGroup = viewModel::dismissGroup,
                 onOpenScreenshot = onOpenScreenshot,
                 modifier = Modifier.weight(1f),
             )
         }
+    }
+
+    state.comparingCluster?.let { cluster ->
+        ClusterComparisonDialog(
+            cluster = cluster,
+            selectedIds = state.selectedIds,
+            onToggleSelect = viewModel::toggleSelection,
+            onOpenScreenshot = { id ->
+                viewModel.closeComparison()
+                onOpenScreenshot(id)
+            },
+            onDismiss = viewModel::closeComparison,
+        )
     }
 
     if (state.showDeleteConfirmDialog) {
@@ -199,12 +225,56 @@ fun RecallCleanScreen(
 }
 
 @Composable
+private fun SensitivityControlsBar(
+    selected: DuplicateSensitivity,
+    dismissedCount: Int,
+    onSelectSensitivity: (DuplicateSensitivity) -> Unit,
+    onRestoreDismissed: () -> Unit,
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = RecallSpacing.lg, vertical = RecallSpacing.xs),
+        horizontalArrangement = Arrangement.spacedBy(RecallSpacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(DuplicateSensitivity.entries) { mode ->
+            val label = when (mode) {
+                DuplicateSensitivity.STRICT -> "Strict"
+                DuplicateSensitivity.BALANCED -> "Balanced"
+                DuplicateSensitivity.BROAD -> "Broad"
+            }
+            FilterChip(
+                selected = selected == mode,
+                onClick = { onSelectSensitivity(mode) },
+                label = { Text(label) },
+            )
+        }
+        if (dismissedCount > 0) {
+            item {
+                AssistChip(
+                    onClick = onRestoreDismissed,
+                    label = { Text("Restore ($dismissedCount)") },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Default.Restore,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun RecallCleanTabContent(
     selectedTab: Int,
     state: RecallCleanUiState,
     onRescan: () -> Unit,
+    onSelectAllExtras: () -> Unit,
     onToggleSelect: (String) -> Unit,
     onSelectExtras: (DuplicateCluster) -> Unit,
+    onCompareCluster: (DuplicateCluster) -> Unit,
     onDismissGroup: (String) -> Unit,
     onOpenScreenshot: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -225,8 +295,8 @@ private fun RecallCleanTabContent(
             RecallEmptyState(
                 icon = Icons.Default.CleaningServices,
                 title = "Nothing to clean here",
-                description = "Exact SHA-256 and perceptual-hash duplicates respect transaction IDs and amounts " +
-                    "so distinct payment receipts stay safe. Recall never deletes screenshots automatically.",
+                description = "Exact SHA-256 and multi-signal perceptual matching protect distinct " +
+                    "receipts, OTPs, and order numbers. Recall never deletes screenshots automatically.",
                 primaryActionLabel = "Scan Again",
                 onPrimaryAction = onRescan,
             )
@@ -240,7 +310,11 @@ private fun RecallCleanTabContent(
         verticalArrangement = Arrangement.spacedBy(RecallSpacing.md),
     ) {
         item {
-            SavingsSummaryBanner(totalReclaimableBytes = state.overview.totalReclaimableBytes)
+            SavingsSummaryBanner(
+                totalReclaimableBytes = state.overview.totalReclaimableBytes,
+                actionLabel = if (selectedTab < 2) "Select All Extras" else "Select All Clutter",
+                onSelectAll = onSelectAllExtras,
+            )
         }
         if (selectedTab < 2) {
             items(activeClusters, key = { it.id }) { cluster ->
@@ -249,6 +323,7 @@ private fun RecallCleanTabContent(
                     selectedIds = state.selectedIds,
                     onToggleSelect = onToggleSelect,
                     onSelectExtras = { onSelectExtras(cluster) },
+                    onCompare = { onCompareCluster(cluster) },
                     onDismiss = { onDismissGroup(cluster.id) },
                     onOpenScreenshot = onOpenScreenshot,
                 )
@@ -267,7 +342,12 @@ private fun RecallCleanTabContent(
 }
 
 @Composable
-private fun SavingsSummaryBanner(totalReclaimableBytes: Long, modifier: Modifier = Modifier) {
+private fun SavingsSummaryBanner(
+    totalReclaimableBytes: Long,
+    actionLabel: String,
+    onSelectAll: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val locale = LocalLocale.current.platformLocale
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -280,7 +360,7 @@ private fun SavingsSummaryBanner(totalReclaimableBytes: Long, modifier: Modifier
         ) {
             Icon(Icons.Default.CleaningServices, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(modifier = Modifier.width(RecallSpacing.md))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Estimated savings: ${formatBytes(totalReclaimableBytes, locale)}",
                     style = MaterialTheme.typography.titleSmall,
@@ -292,6 +372,9 @@ private fun SavingsSummaryBanner(totalReclaimableBytes: Long, modifier: Modifier
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            TextButton(onClick = onSelectAll) {
+                Text(actionLabel)
+            }
         }
     }
 }
@@ -302,6 +385,7 @@ private fun DuplicateClusterCard(
     selectedIds: Set<String>,
     onToggleSelect: (String) -> Unit,
     onSelectExtras: () -> Unit,
+    onCompare: () -> Unit,
     onDismiss: () -> Unit,
     onOpenScreenshot: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -324,7 +408,7 @@ private fun DuplicateClusterCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${cluster.items.size} similar screenshots",
+                        text = "${cluster.items.size} similar photos",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -350,13 +434,19 @@ private fun DuplicateClusterCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(RecallSpacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedButton(onClick = onSelectExtras, modifier = Modifier.weight(1f)) {
-                    Text("Select Extras")
+                    Text("Select Extras", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(onClick = onCompare) {
+                    Icon(Icons.Default.Compare, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Compare")
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("Not Duplicate")
+                    Text("Not Dup")
                 }
             }
         }
@@ -472,7 +562,139 @@ private fun ClutterCandidateRow(
 }
 
 @Composable
-private fun CleanupActionBar(selectedCount: Int, onClear: () -> Unit, onConfirmDelete: () -> Unit) {
+private fun ClusterComparisonDialog(
+    cluster: DuplicateCluster,
+    selectedIds: Set<String>,
+    onToggleSelect: (String) -> Unit,
+    onOpenScreenshot: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val locale = LocalLocale.current.platformLocale
+    val best = cluster.items.firstOrNull { it.isRecommendedKeep } ?: cluster.items.first()
+    val duplicate = cluster.items.firstOrNull { !it.isRecommendedKeep } ?: cluster.items.last()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Compare Candidates") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(RecallSpacing.md)) {
+                Text(
+                    text = cluster.reasonSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
+                ) {
+                    ComparisonPane(
+                        label = "Keep Best",
+                        item = best,
+                        selected = false,
+                        locale = locale,
+                        onClick = { onOpenScreenshot(best.screenshot.id) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    ComparisonPane(
+                        label = if (duplicate.screenshot.id in selectedIds) "Selected to Remove" else "Duplicate",
+                        item = duplicate,
+                        selected = duplicate.screenshot.id in selectedIds,
+                        locale = locale,
+                        onClick = { onToggleSelect(duplicate.screenshot.id) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                best.ocrExcerpt?.let { snippet ->
+                    Text(
+                        text = "OCR Preview: $snippet",
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (duplicate.screenshot.id !in selectedIds) {
+                    onToggleSelect(duplicate.screenshot.id)
+                }
+                onDismiss()
+            }) {
+                Text(if (duplicate.screenshot.id in selectedIds) "Keep Marked" else "Mark Duplicate")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+}
+
+@Composable
+private fun ComparisonPane(
+    label: String,
+    item: CleanupCandidateItem,
+    selected: Boolean,
+    locale: Locale,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.error else RecallThemeTokens.extendedColors.hairlineBorder,
+        ),
+        modifier = modifier.clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.padding(RecallSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (item.isRecommendedKeep) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+            )
+            ScreenshotThumbnailBox(
+                screenshot = item.screenshot,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp)
+                    .clip(MaterialTheme.shapes.small),
+            )
+            Text(
+                text = "${item.resolutionLabel} • ${formatBytes(item.fileSizeBytes, locale)}",
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (item.matchTags.isNotEmpty()) {
+                Text(
+                    text = item.matchTags.joinToString(", "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CleanupActionBar(
+    selectedCount: Int,
+    selectedSavingsBytes: Long,
+    onClear: () -> Unit,
+    onConfirmDelete: () -> Unit,
+) {
+    val locale = LocalLocale.current.platformLocale
     Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -490,7 +712,8 @@ private fun CleanupActionBar(selectedCount: Int, onClear: () -> Unit, onConfirmD
             ) {
                 Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(RecallSpacing.xs))
-                Text("Remove ($selectedCount)")
+                val sizeTag = if (selectedSavingsBytes > 0L) " • ${formatBytes(selectedSavingsBytes, locale)}" else ""
+                Text("Remove ($selectedCount$sizeTag)")
             }
         }
     }

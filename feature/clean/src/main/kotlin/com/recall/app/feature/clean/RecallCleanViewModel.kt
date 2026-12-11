@@ -8,6 +8,7 @@ import com.recall.app.core.model.AppResult
 import com.recall.app.core.model.CleanupOverview
 import com.recall.app.core.model.DuplicateCluster
 import com.recall.app.core.model.DuplicateRepository
+import com.recall.app.core.model.DuplicateSensitivity
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -30,6 +31,9 @@ data class RecallCleanUiState(
         totalReclaimableBytes = 0L,
     ),
     val selectedIds: Set<String> = emptySet(),
+    val selectedSavingsBytes: Long = 0L,
+    val sensitivity: DuplicateSensitivity = DuplicateSensitivity.BALANCED,
+    val comparingCluster: DuplicateCluster? = null,
     val isScanning: Boolean = false,
     val showDeleteConfirmDialog: Boolean = false,
     val statusMessage: String? = null,
@@ -50,16 +54,29 @@ class RecallCleanViewModel @Inject constructor(
     val uiState: StateFlow<RecallCleanUiState> = preferencesRepository.preferences
         .flatMapLatest { prefs ->
             duplicateRepository.observeCleanupOverview(includeSensitive = prefs.includeSensitiveInSearch)
+                .combine(localState) { overview, local ->
+                    Triple(prefs.duplicateSensitivity, overview, local)
+                }
         }
-        .combine(localState) { overview, local ->
-            val validIds = buildSet {
-                overview.exactGroups.forEach { grp -> grp.items.forEach { add(it.screenshot.id) } }
-                overview.nearDuplicateGroups.forEach { grp -> grp.items.forEach { add(it.screenshot.id) } }
-                overview.clutterItems.forEach { add(it.screenshot.id) }
+        .combine(localState) { (sensitivity, overview, _), local ->
+            val sizeById = buildMap {
+                overview.exactGroups.forEach { grp -> grp.items.forEach { put(it.screenshot.id, it.fileSizeBytes) } }
+                overview.nearDuplicateGroups.forEach { grp ->
+                    grp.items.forEach { put(it.screenshot.id, it.fileSizeBytes) }
+                }
+                overview.clutterItems.forEach { put(it.screenshot.id, it.fileSizeBytes) }
+            }
+            val selectedValid = local.selectedIds.intersect(sizeById.keys)
+            val savings = selectedValid.sumOf { sizeById[it] ?: 0L }
+            val updatedCompare = local.comparingClusterId?.let { cmpId ->
+                (overview.exactGroups + overview.nearDuplicateGroups).firstOrNull { it.id == cmpId }
             }
             RecallCleanUiState(
                 overview = overview,
-                selectedIds = local.selectedIds.intersect(validIds),
+                selectedIds = selectedValid,
+                selectedSavingsBytes = savings,
+                sensitivity = sensitivity,
+                comparingCluster = updatedCompare,
                 isScanning = local.isScanning,
                 showDeleteConfirmDialog = local.showDeleteConfirmDialog,
                 statusMessage = local.statusMessage,
@@ -78,14 +95,58 @@ class RecallCleanViewModel @Inject constructor(
     fun rescan(silent: Boolean = false) {
         viewModelScope.launch {
             localState.update { it.copy(isScanning = true, statusMessage = null) }
-            val includeSensitive = preferencesRepository.preferences.first().includeSensitiveInSearch
-            val res = duplicateRepository.scanDuplicatesAndClutter(includeSensitive)
+            val prefs = preferencesRepository.preferences.first()
+            val res = duplicateRepository.scanDuplicatesAndClutter(
+                includeSensitive = prefs.includeSensitiveInSearch,
+                sensitivity = prefs.duplicateSensitivity,
+            )
             val msg = when (res) {
                 is AppResult.Success -> if (!silent) "Scan finished (${res.value} duplicate group(s))" else null
                 is AppResult.Failure -> res.error.message
             }
             localState.update { it.copy(isScanning = false, statusMessage = msg) }
         }
+    }
+
+    fun setSensitivity(sensitivity: DuplicateSensitivity) {
+        viewModelScope.launch {
+            preferencesRepository.setDuplicateSensitivity(sensitivity)
+            rescan(silent = false)
+        }
+    }
+
+    fun selectAllExtrasInTab(tabIndex: Int) {
+        val overview = uiState.value.overview
+        val idsToSelect = when (tabIndex) {
+            0 -> overview.exactGroups.flatMap { grp ->
+                grp.items.filterNot { it.isRecommendedKeep }.map { it.screenshot.id }
+            }
+            1 -> overview.nearDuplicateGroups.flatMap { grp ->
+                grp.items.filterNot { it.isRecommendedKeep }.map { it.screenshot.id }
+            }
+            else -> overview.clutterItems.map { it.screenshot.id }
+        }.toSet()
+        if (idsToSelect.isNotEmpty()) {
+            localState.update { it.copy(selectedIds = it.selectedIds + idsToSelect) }
+        }
+    }
+
+    fun restoreDismissedGroups() {
+        viewModelScope.launch {
+            val res = duplicateRepository.restoreDismissedGroups()
+            if (res is AppResult.Success) {
+                localState.update { it.copy(statusMessage = "Restored ${res.value} dismissed group(s)") }
+                rescan(silent = true)
+            }
+        }
+    }
+
+    fun openComparison(cluster: DuplicateCluster) {
+        localState.update { it.copy(comparingClusterId = cluster.id) }
+    }
+
+    fun closeComparison() {
+        localState.update { it.copy(comparingClusterId = null) }
     }
 
     fun toggleSelection(screenshotId: String) {
@@ -161,6 +222,7 @@ class RecallCleanViewModel @Inject constructor(
 
     private data class LocalCleanState(
         val selectedIds: Set<String> = emptySet(),
+        val comparingClusterId: String? = null,
         val isScanning: Boolean = false,
         val showDeleteConfirmDialog: Boolean = false,
         val statusMessage: String? = null,
