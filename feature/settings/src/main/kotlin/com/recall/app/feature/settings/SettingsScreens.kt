@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,25 +25,34 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.recall.app.core.datastore.ThemeMode
+import com.recall.app.core.security.BiometricAuthHelper
+import com.recall.app.core.security.BiometricCapability
 import com.recall.app.core.ui.components.RecallTopBar
 import com.recall.app.core.ui.theme.RecallSpacing
 import com.recall.app.core.ui.theme.RecallThemeTokens
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -123,6 +134,7 @@ fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PrivacySecurityScreen(
     onBack: () -> Unit,
@@ -130,39 +142,63 @@ fun PrivacySecurityScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
-    var showWipeDialog by rememberSaveable { mutableStateOf(false) }
+    val statusMsg by viewModel.statusMessage.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var confirmWipeStep by rememberSaveable { mutableIntStateOf(0) }
 
-    if (showWipeDialog) {
+    LaunchedEffect(statusMsg) {
+        val msg = statusMsg ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.clearStatusMessage()
+    }
+
+    if (confirmWipeStep == 1) {
         AlertDialog(
-            onDismissRequest = { showWipeDialog = false },
+            onDismissRequest = { confirmWipeStep = 0 },
             title = { Text("Delete all Recall index data?") },
             text = {
                 Text(
-                    "This clears all OCR text, embeddings, extracted entities, and search history from Recall. " +
-                        "Original screenshots in your system Gallery are not touched.",
+                    "This clears all OCR text, embeddings, extracted entities, reminders, " +
+                        "clusters, Keystore keys, and search history from Recall. Original screenshots in " +
+                        "your system Gallery are not touched.",
                 )
             },
+            confirmButton = {
+                TextButton(onClick = { confirmWipeStep = 2 }) { Text("Continue") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmWipeStep = 0 }) { Text("Cancel") }
+            },
+        )
+    } else if (confirmWipeStep == 2) {
+        AlertDialog(
+            onDismissRequest = { confirmWipeStep = 0 },
+            title = { Text("Confirm Permanent Erasure") },
+            text = { Text("This action cannot be undone. Erase all Recall local index data now?") },
             confirmButton = {
                 TextButton(
                     onClick = {
                         viewModel.wipeAllIndexData()
-                        showWipeDialog = false
+                        confirmWipeStep = 0
                     },
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
                 ) {
-                    Text("Delete All")
+                    Text("Erase Everything")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showWipeDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmWipeStep = 0 }) { Text("Cancel") }
             },
         )
     }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = { RecallTopBar(title = "Privacy & Security", onNavigateBack = onBack) },
     ) { padding ->
         LazyColumn(
@@ -201,10 +237,50 @@ fun PrivacySecurityScreen(
                 ToggleSettingRow(
                     icon = Icons.Default.Lock,
                     title = "Biometric App Lock",
-                    subtitle = "Require fingerprint/PIN to open Recall (Phase 11 gate)",
+                    subtitle = "Require fingerprint, face, or device PIN to open Recall",
                     checked = prefs.biometricLockEnabled,
-                    onCheckedChange = viewModel::setBiometricLockEnabled,
+                    onCheckedChange = { enable ->
+                        if (!enable) {
+                            viewModel.setBiometricLockEnabled(false)
+                        } else if (BiometricAuthHelper.checkCapability(context) == BiometricCapability.AVAILABLE) {
+                            viewModel.setBiometricLockEnabled(true)
+                        } else {
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    "Set up a device screen lock or biometric in Android Settings first.",
+                                )
+                            }
+                        }
+                    },
                 )
+            }
+
+            if (prefs.biometricLockEnabled) {
+                item {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, RecallThemeTokens.extendedColors.hairlineBorder),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(RecallSpacing.lg),
+                            verticalArrangement = Arrangement.spacedBy(RecallSpacing.sm),
+                        ) {
+                            Text(text = "Auto-Lock Timeout", style = MaterialTheme.typography.titleMedium)
+                            val timeoutOptions = listOf(0 to "Immediate", 60 to "1 min", 300 to "5 min")
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(RecallSpacing.sm)) {
+                                timeoutOptions.forEach { (seconds, label) ->
+                                    FilterChip(
+                                        selected = prefs.lockTimeoutSeconds == seconds,
+                                        onClick = { viewModel.setLockTimeoutSeconds(seconds) },
+                                        label = { Text(label) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             item {
@@ -228,7 +304,7 @@ fun PrivacySecurityScreen(
 
             item {
                 OutlinedButton(
-                    onClick = { showWipeDialog = true },
+                    onClick = { confirmWipeStep = 1 },
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),

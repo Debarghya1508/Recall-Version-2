@@ -48,6 +48,8 @@ interface UserPreferencesRepository {
     suspend fun setLockTimeoutSeconds(seconds: Int)
 
     suspend fun setIncludeSensitiveInSearch(include: Boolean)
+
+    suspend fun clearAll()
 }
 
 @Singleton
@@ -91,6 +93,10 @@ class DataStoreUserPreferencesRepository @Inject constructor(@param:ApplicationC
 
     override suspend fun setIncludeSensitiveInSearch(include: Boolean) {
         context.recallDataStore.edit { it[Keys.includeSensitiveInSearch] = include }
+    }
+
+    override suspend fun clearAll() {
+        context.recallDataStore.edit { it.clear() }
     }
 }
 

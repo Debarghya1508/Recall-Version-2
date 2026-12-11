@@ -3,7 +3,7 @@ package com.recall.app
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -18,10 +18,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -37,6 +44,9 @@ import com.recall.app.core.datastore.UserPreferencesRepository
 import com.recall.app.core.media.ImportedSource
 import com.recall.app.core.media.MediaIngestionCoordinator
 import com.recall.app.core.model.ScreenshotSourceType
+import com.recall.app.core.model.SmartCategory
+import com.recall.app.core.security.AppLockManager
+import com.recall.app.core.security.BiometricAuthHelper
 import com.recall.app.core.ui.navigation.RecallBottomBar
 import com.recall.app.core.ui.navigation.RecallNavigationRail
 import com.recall.app.core.ui.navigation.RecallRoute
@@ -74,19 +84,25 @@ data class MainUiState(
     val isLoading: Boolean = true,
     val onboardingCompleted: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,
+    val biometricLockEnabled: Boolean = false,
+    val lockTimeoutSeconds: Int = 0,
 )
 
 @HiltViewModel
 class MainViewModel @Inject constructor(
     preferencesRepository: UserPreferencesRepository,
     private val ingestionCoordinator: MediaIngestionCoordinator,
+    val appLockManager: AppLockManager,
 ) : ViewModel() {
     val uiState: StateFlow<MainUiState> = preferencesRepository.preferences
         .map { prefs ->
+            appLockManager.syncColdStartLock(prefs.biometricLockEnabled)
             MainUiState(
                 isLoading = false,
                 onboardingCompleted = prefs.onboardingCompleted,
                 themeMode = prefs.themeMode,
+                biometricLockEnabled = prefs.biometricLockEnabled,
+                lockTimeoutSeconds = prefs.lockTimeoutSeconds,
             )
         }
         .stateIn(
@@ -111,20 +127,54 @@ class MainViewModel @Inject constructor(
 }
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val mainViewModel: MainViewModel by viewModels()
+
+    private val processLockObserver = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) {
+            val state = mainViewModel.uiState.value
+            mainViewModel.appLockManager.onAppForegrounded(
+                biometricEnabled = state.biometricLockEnabled,
+                timeoutSeconds = state.lockTimeoutSeconds,
+            )
+        }
+
+        override fun onStop(owner: LifecycleOwner) {
+            val state = mainViewModel.uiState.value
+            mainViewModel.appLockManager.onAppBackgrounded(
+                biometricEnabled = state.biometricLockEnabled,
+                timeoutSeconds = state.lockTimeoutSeconds,
+            )
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         splashScreen.setKeepOnScreenCondition { mainViewModel.uiState.value.isLoading }
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        ProcessLifecycleOwner.get().lifecycle.addObserver(processLockObserver)
 
         handleShareIntent(intent)
 
         setContent {
             val state by mainViewModel.uiState.collectAsStateWithLifecycle()
+            val isLocked by mainViewModel.appLockManager.isLocked.collectAsStateWithLifecycle()
             val openIndexingTrigger by mainViewModel.openIndexingTrigger.collectAsStateWithLifecycle()
+            var authError by remember { mutableStateOf<String?>(null) }
+            var sensitiveScreenVisible by remember { mutableStateOf(false) }
+
+            LaunchedEffect(isLocked, state.biometricLockEnabled, sensitiveScreenVisible) {
+                val shouldSecureWindow = isLocked || state.biometricLockEnabled || sensitiveScreenVisible
+                if (shouldSecureWindow) {
+                    window.setFlags(
+                        WindowManager.LayoutParams.FLAG_SECURE,
+                        WindowManager.LayoutParams.FLAG_SECURE,
+                    )
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
 
             if (!state.isLoading) {
                 val useDarkTheme = when (state.themeMode) {
@@ -133,13 +183,42 @@ class MainActivity : ComponentActivity() {
                     ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 }
                 RecallTheme(darkTheme = useDarkTheme) {
-                    RecallNavShell(
-                        onboardingCompleted = state.onboardingCompleted,
-                        openIndexingTrigger = openIndexingTrigger,
-                    )
+                    if (isLocked) {
+                        LaunchedEffect(isLocked) {
+                            launchBiometricUnlock { err -> authError = err }
+                        }
+                        BiometricLockOverlay(
+                            errorMessage = authError,
+                            onRequestUnlock = {
+                                authError = null
+                                launchBiometricUnlock { err -> authError = err }
+                            },
+                        )
+                    } else {
+                        RecallNavShell(
+                            onboardingCompleted = state.onboardingCompleted,
+                            openIndexingTrigger = openIndexingTrigger,
+                            onSensitiveVisibilityChange = { sensitive -> sensitiveScreenVisible = sensitive },
+                        )
+                    }
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(processLockObserver)
+        super.onDestroy()
+    }
+
+    private fun launchBiometricUnlock(onError: (String) -> Unit) {
+        BiometricAuthHelper.authenticate(
+            activity = this,
+            title = "Unlock Recall",
+            subtitle = "Verify your identity to access your private visual memory",
+            onSuccess = { mainViewModel.appLockManager.unlockSucceeded() },
+            onError = onError,
+        )
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -168,10 +247,22 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun RecallNavShell(onboardingCompleted: Boolean, openIndexingTrigger: Int) {
+private fun RecallNavShell(
+    onboardingCompleted: Boolean,
+    openIndexingTrigger: Int,
+    onSensitiveVisibilityChange: (Boolean) -> Unit,
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDest = backStackEntry?.destination
+
+    LaunchedEffect(backStackEntry) {
+        val sensitiveCollectionOpen = currentDest?.hasRoute<RecallRoute.CollectionDetail>() == true &&
+            backStackEntry?.toRoute<RecallRoute.CollectionDetail>()?.collectionId ==
+            SmartCategory.SENSITIVE_INFO.collectionId
+        val privacyOpen = currentDest?.hasRoute<RecallRoute.PrivacySecurity>() == true
+        onSensitiveVisibilityChange(sensitiveCollectionOpen || privacyOpen)
+    }
 
     LaunchedEffect(openIndexingTrigger) {
         if (openIndexingTrigger > 0) {

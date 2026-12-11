@@ -110,6 +110,7 @@ class SearchResultsViewModelTest {
         override suspend fun setBiometricLockEnabled(enabled: Boolean) = Unit
         override suspend fun setLockTimeoutSeconds(seconds: Int) = Unit
         override suspend fun setIncludeSensitiveInSearch(include: Boolean) = Unit
+        override suspend fun clearAll() = Unit
     }
 
     private class NoOpSearchDao : SearchDao {

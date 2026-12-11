@@ -583,4 +583,44 @@ interface DuplicateDao {
         if (groups.isNotEmpty()) insertGroups(groups)
         if (members.isNotEmpty()) insertMembers(members)
     }
+
+    @Query("DELETE FROM screenshot_fts")
+    suspend fun deleteAllFts()
+
+    @Query("DELETE FROM screenshots")
+    suspend fun deleteAllScreenshotsCascade()
+
+    @Query("DELETE FROM reminder_suggestions")
+    suspend fun deleteAllReminderSuggestions()
+
+    @Query("DELETE FROM reminders")
+    suspend fun deleteAllReminders()
+
+    @Query("DELETE FROM memory_clusters")
+    suspend fun deleteAllMemoryClusters()
+
+    @Query("DELETE FROM rejected_memory_pairs")
+    suspend fun deleteAllRejectedPairs()
+
+    @Query("DELETE FROM duplicate_groups")
+    suspend fun deleteAllDuplicateGroups()
+
+    @Query("DELETE FROM search_history")
+    suspend fun deleteAllSearchHistory()
+
+    @Query("DELETE FROM collections WHERE is_system = 0")
+    suspend fun deleteCustomCollections()
+
+    @Transaction
+    suspend fun wipeAllTables() {
+        deleteAllFts()
+        deleteAllReminderSuggestions()
+        deleteAllReminders()
+        deleteAllMemoryClusters()
+        deleteAllRejectedPairs()
+        deleteAllDuplicateGroups()
+        deleteAllSearchHistory()
+        deleteCustomCollections()
+        deleteAllScreenshotsCascade()
+    }
 }

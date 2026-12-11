@@ -11,10 +11,16 @@ object LogRedactor {
     private val uriRegex = Regex("""(content|file)://\S+""")
     private val phoneOrIdRegex = Regex("""(?<!\w)(?:\+?\d[\d\s-]{7,}\d)(?!\w)""")
     private val quotedContentRegex = Regex(""""[^"]{6,}"""")
+    private val currencyRegex = Regex("""(?:₹|rs\.?|inr|\$|usd|€)\s*\d[\d,]*(?:\.\d{1,2})?""", RegexOption.IGNORE_CASE)
+    private val panRegex = Regex("""\b[A-Z]{5}\d{4}[A-Z]\b""")
+    private val otpRegex = Regex("""\b(?:otp|pin|cvv)\s*[:#-]?\s*\d{4,8}\b""", RegexOption.IGNORE_CASE)
 
     fun redact(message: String): String = message
         .replace(uriRegex, "[REDACTED_URI]")
         .replace(emailOrUpiRegex, "[REDACTED_HANDLE]")
+        .replace(panRegex, "[REDACTED_PAN]")
+        .replace(otpRegex, "[REDACTED_SECRET]")
+        .replace(currencyRegex, "[REDACTED_AMOUNT]")
         .replace(phoneOrIdRegex, "[REDACTED_NUM]")
         .replace(quotedContentRegex, "\"[REDACTED_TEXT]\"")
 }

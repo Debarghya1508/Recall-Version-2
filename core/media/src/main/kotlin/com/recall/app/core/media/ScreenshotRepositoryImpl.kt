@@ -5,6 +5,7 @@ import androidx.work.WorkManager
 import com.recall.app.core.common.IoDispatcher
 import com.recall.app.core.common.RecallLogger
 import com.recall.app.core.database.dao.CollectionDao
+import com.recall.app.core.database.dao.DuplicateDao
 import com.recall.app.core.database.dao.ScreenshotDao
 import com.recall.app.core.database.entity.OcrBlockEntity
 import com.recall.app.core.database.entity.OcrDocumentEntity
@@ -43,6 +44,7 @@ class ScreenshotRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val screenshotDao: ScreenshotDao,
     private val collectionDao: CollectionDao,
+    private val duplicateDao: DuplicateDao,
     private val ingestionCoordinator: MediaIngestionCoordinator,
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
@@ -133,7 +135,7 @@ class ScreenshotRepositoryImpl @Inject constructor(
     override suspend fun wipeAllIndexData(): AppResult<Unit> = withContext(ioDispatcher) {
         runCatching {
             cancelActiveJobs()
-            screenshotDao.deleteAllScreenshots()
+            duplicateDao.wipeAllTables()
             File(context.filesDir, SafeBitmapDecoder.MEDIA_DIR).deleteRecursively()
             File(context.filesDir, SafeBitmapDecoder.THUMBS_DIR).deleteRecursively()
             File(context.filesDir, "demo_src").deleteRecursively()
