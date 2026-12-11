@@ -2,6 +2,7 @@ package com.recall.app.feature.lens
 
 import app.cash.turbine.test
 import com.google.common.truth.Truth.assertThat
+import com.recall.app.core.common.TimeProvider
 import com.recall.app.core.model.AppResult
 import com.recall.app.core.model.CollectionRepository
 import com.recall.app.core.model.CollectionWithCount
@@ -15,6 +16,9 @@ import com.recall.app.core.model.NormalizedRect
 import com.recall.app.core.model.OcrBlock
 import com.recall.app.core.model.OcrDocument
 import com.recall.app.core.model.OcrScript
+import com.recall.app.core.model.ReminderItem
+import com.recall.app.core.model.ReminderRepository
+import com.recall.app.core.model.ReminderSchedule
 import com.recall.app.core.model.ScreenshotDetail
 import com.recall.app.core.model.ScreenshotRepository
 import com.recall.app.core.model.ScreenshotSummary
@@ -124,7 +128,22 @@ class LensViewModelTest {
             }
         }
 
-        val viewModel = LensViewModel(repo, colRepo)
+        val reminderRepo = object : ReminderRepository {
+            override fun observeReminders(): Flow<List<ReminderItem>> = flowOf(emptyList())
+            override suspend fun confirmReminder(suggestionId: String, schedule: ReminderSchedule) =
+                AppResult.Success(Unit)
+            override suspend fun createReminder(screenshotId: String?, schedule: ReminderSchedule) =
+                AppResult.Success("rem_1")
+            override suspend fun rescheduleReminder(reminderId: String, schedule: ReminderSchedule) =
+                AppResult.Success(Unit)
+            override suspend fun dismissSuggestion(suggestionId: String) = AppResult.Success(Unit)
+            override suspend fun deleteReminder(reminderId: String) = AppResult.Success(Unit)
+        }
+        val timeProvider = object : TimeProvider {
+            override fun nowEpochMs(): Long = 1000L
+        }
+
+        val viewModel = LensViewModel(repo, colRepo, reminderRepo, timeProvider)
         viewModel.uiState.test {
             assertThat(awaitItem().detail).isNull()
             viewModel.initialize("s1")

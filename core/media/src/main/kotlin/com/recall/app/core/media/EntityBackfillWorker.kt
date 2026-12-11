@@ -24,6 +24,7 @@ class EntityBackfillWorker @AssistedInject constructor(
     private val searchDao: SearchDao,
     private val embeddingBuilder: ScreenshotEmbeddingBuilder,
     private val entityHelper: ScreenshotEntityHelper,
+    private val suggestionGenerator: ReminderSuggestionGenerator,
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : CoroutineWorker(appContext, params) {
@@ -32,6 +33,7 @@ class EntityBackfillWorker @AssistedInject constructor(
         val screenshotId = inputData.getString(KEY_SCREENSHOT_ID)
             ?: return@withContext Result.failure()
 
+        val row = screenshotDao.findById(screenshotId)
         val docEntity = screenshotDao.findOcrDocument(screenshotId) ?: return@withContext Result.success()
         val blocks = screenshotDao.findOcrBlocks(screenshotId)
         val domainDoc = embeddingBuilder.toDomainOcrDocument(docEntity, blocks)
@@ -43,6 +45,12 @@ class EntityBackfillWorker @AssistedInject constructor(
                 entities = artifacts.rows,
                 contentDateMs = artifacts.contentDateMs,
                 entityTokens = artifacts.ftsEntityTokens,
+            )
+            suggestionGenerator.saveSuggestionsForScreenshot(
+                screenshotId = screenshotId,
+                document = domainDoc,
+                entities = artifacts.domainEntities,
+                isSensitive = row?.isSensitive == true,
             )
             logger.d(TAG, "Backfilled ${artifacts.rows.size} entities for $screenshotId")
         }

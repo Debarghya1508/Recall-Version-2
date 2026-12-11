@@ -181,15 +181,29 @@ fun ScreenshotDetailLensScreen(
     }
 
     state.pendingExternalAction?.let { action ->
+        val entityForReminder = state.pendingActionEntity
         AlertDialog(
             onDismissRequest = viewModel::clearPendingExternalAction,
             title = { Text("Confirm ${action.label}") },
-            text = { Text("Recall will open an external app or share sheet for:\n${action.payload}") },
+            text = {
+                Text(
+                    if (action.kind == SmartActionKind.CREATE_REMINDER) {
+                        "Create a reminder in Recall Remind for:\n${action.payload}"
+                    } else {
+                        "Recall will open an external app or share sheet for:\n${action.payload}"
+                    },
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        dispatchExternalAction(context, action) { msg ->
-                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                        if (action.kind == SmartActionKind.CREATE_REMINDER && entityForReminder != null) {
+                            viewModel.confirmEntityReminder(entityForReminder)
+                            scope.launch { snackbarHostState.showSnackbar("Reminder scheduled") }
+                        } else {
+                            dispatchExternalAction(context, action) { msg ->
+                                scope.launch { snackbarHostState.showSnackbar(msg) }
+                            }
                         }
                         viewModel.dismissEntityActions()
                     },
@@ -492,7 +506,9 @@ private fun dispatchExternalAction(context: Context, action: SmartActionItem, on
         SmartActionKind.OPEN_URL,
         SmartActionKind.OPEN_UPI,
         -> Intent(Intent.ACTION_VIEW, Uri.parse(action.payload))
-        SmartActionKind.COPY -> null
+        SmartActionKind.COPY,
+        SmartActionKind.CREATE_REMINDER,
+        -> null
     }
     if (intent != null) {
         runCatching { context.startActivity(intent) }.onFailure {

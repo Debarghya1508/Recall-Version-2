@@ -59,6 +59,10 @@ interface ReminderRepository {
 
     suspend fun confirmReminder(suggestionId: String, schedule: ReminderSchedule): AppResult<Unit>
 
+    suspend fun createReminder(screenshotId: String?, schedule: ReminderSchedule): AppResult<String>
+
+    suspend fun rescheduleReminder(reminderId: String, schedule: ReminderSchedule): AppResult<Unit>
+
     suspend fun dismissSuggestion(suggestionId: String): AppResult<Unit>
 
     suspend fun deleteReminder(reminderId: String): AppResult<Unit>

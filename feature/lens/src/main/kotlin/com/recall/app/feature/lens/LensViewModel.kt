@@ -3,12 +3,16 @@ package com.recall.app.feature.lens
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.recall.app.core.common.TimeProvider
 import com.recall.app.core.model.CollectionRepository
 import com.recall.app.core.model.EntityType
 import com.recall.app.core.model.ExtractedEntity
+import com.recall.app.core.model.ReminderRepository
+import com.recall.app.core.model.ReminderSchedule
 import com.recall.app.core.model.ScreenshotDetail
 import com.recall.app.core.model.ScreenshotRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.TimeZone
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +28,7 @@ enum class SmartActionKind {
     SEND_EMAIL,
     OPEN_URL,
     OPEN_UPI,
+    CREATE_REMINDER,
 }
 
 @Immutable
@@ -51,6 +56,8 @@ data class LensUiState(
 class LensViewModel @Inject constructor(
     private val screenshotRepository: ScreenshotRepository,
     private val collectionRepository: CollectionRepository,
+    private val reminderRepository: ReminderRepository,
+    private val timeProvider: TimeProvider,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LensUiState())
@@ -112,6 +119,24 @@ class LensViewModel @Inject constructor(
         }
     }
 
+    fun confirmEntityReminder(entity: ExtractedEntity) {
+        val screenshotId = _uiState.value.screenshotId.ifBlank { null }
+        val nowMs = timeProvider.nowEpochMs()
+        val triggerMs = (entity.epochMs ?: (nowMs + 86_400_000L)).coerceAtLeast(nowMs + 300_000L)
+        viewModelScope.launch {
+            reminderRepository.createReminder(
+                screenshotId = screenshotId,
+                schedule = ReminderSchedule(
+                    title = "${entity.type.displayLabel()}: ${entity.rawValue}",
+                    notes = "Scheduled from Recall Lens",
+                    triggerAtMs = triggerMs,
+                    timezoneId = TimeZone.getDefault().id,
+                    exactRequested = false,
+                ),
+            )
+        }
+    }
+
     fun actionsFor(entity: ExtractedEntity): List<SmartActionItem> {
         val actions = mutableListOf(
             SmartActionItem(
@@ -157,6 +182,16 @@ class LensViewModel @Inject constructor(
                     kind = SmartActionKind.OPEN_UPI,
                     label = "Open UPI App",
                     payload = "upi://pay?pa=${entity.normalizedValue}",
+                    requiresConfirmation = true,
+                ),
+            )
+            EntityType.DEADLINE,
+            EntityType.DATE_TIME,
+            -> actions.add(
+                SmartActionItem(
+                    kind = SmartActionKind.CREATE_REMINDER,
+                    label = "Schedule Reminder",
+                    payload = entity.rawValue,
                     requiresConfirmation = true,
                 ),
             )

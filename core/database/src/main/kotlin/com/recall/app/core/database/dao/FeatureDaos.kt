@@ -10,6 +10,7 @@ import com.recall.app.core.database.entity.EmbeddingEntity
 import com.recall.app.core.database.entity.ExtractedEntityRow
 import com.recall.app.core.database.entity.MemoryClusterEntity
 import com.recall.app.core.database.entity.ReminderEntity
+import com.recall.app.core.database.entity.ReminderSuggestionEntity
 import com.recall.app.core.database.entity.ScreenshotCategoryCrossRef
 import com.recall.app.core.database.entity.ScreenshotEntity
 import com.recall.app.core.database.entity.SearchHistoryEntity
@@ -355,8 +356,32 @@ interface ReminderDao {
     @Query("SELECT * FROM reminders ORDER BY trigger_at_ms ASC")
     fun observeReminders(): Flow<List<ReminderEntity>>
 
+    @Query("SELECT * FROM reminder_suggestions WHERE status = 'PENDING' ORDER BY trigger_at_ms ASC")
+    fun observePendingSuggestions(): Flow<List<ReminderSuggestionEntity>>
+
+    @Query("SELECT * FROM reminders WHERE status = 'SCHEDULED' ORDER BY trigger_at_ms ASC")
+    suspend fun findScheduledReminders(): List<ReminderEntity>
+
+    @Query("SELECT * FROM reminders WHERE id = :id LIMIT 1")
+    suspend fun findReminderById(id: String): ReminderEntity?
+
+    @Query("SELECT * FROM reminder_suggestions WHERE id = :id LIMIT 1")
+    suspend fun findSuggestionById(id: String): ReminderSuggestionEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertReminder(reminder: ReminderEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSuggestions(suggestions: List<ReminderSuggestionEntity>)
+
+    @Query("UPDATE reminder_suggestions SET status = :status WHERE id = :suggestionId")
+    suspend fun updateSuggestionStatus(suggestionId: String, status: String)
+
+    @Query("UPDATE reminders SET status = :status WHERE id = :reminderId")
+    suspend fun updateReminderStatus(reminderId: String, status: String)
+
+    @Query("SELECT is_sensitive FROM screenshots WHERE id = :screenshotId LIMIT 1")
+    suspend fun isScreenshotSensitive(screenshotId: String): Boolean?
 
     @Query("DELETE FROM reminders WHERE id = :id")
     suspend fun deleteReminder(id: String)

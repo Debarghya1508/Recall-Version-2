@@ -34,6 +34,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
     private val embeddingBuilder: ScreenshotEmbeddingBuilder,
     private val entityHelper: ScreenshotEntityHelper,
     private val categoryHelper: ScreenshotCategoryHelper,
+    private val suggestionGenerator: ReminderSuggestionGenerator,
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : CoroutineWorker(appContext, params) {
@@ -163,6 +164,12 @@ class IndexScreenshotWorker @AssistedInject constructor(
             embeddings = embeddingResult.entities,
             entities = entityArtifacts.rows,
             categories = classification.crossRefsToInsert,
+        )
+        suggestionGenerator.saveSuggestionsForScreenshot(
+            screenshotId = row.id,
+            document = doc,
+            entities = entityArtifacts.domainEntities,
+            isSensitive = classification.isSensitive,
         )
     }
 

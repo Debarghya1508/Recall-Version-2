@@ -310,7 +310,10 @@ private fun RecallNavHost(navController: androidx.navigation.NavHostController, 
             )
         }
         composable<RecallRoute.Reminders> {
-            RemindersScreen(onBack = { navController.popBackStack() })
+            RemindersScreen(
+                onBack = { navController.popBackStack() },
+                onOpenScreenshot = { id -> navController.navigate(RecallRoute.LensDetail(id)) },
+            )
         }
         composable<RecallRoute.AskRecall> {
             AskRecallScreen()
