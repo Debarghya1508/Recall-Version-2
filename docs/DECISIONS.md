@@ -229,3 +229,13 @@ This document records resolved architectural decisions, trade-offs, and resoluti
   2. **Minimum Touch Target Compliance (`ConnectedMemoriesScreen`):** Wrapped the `22.dp` remove badge inside a `48.dp` `IconButton` and added `Role.Button` + explicit screenshot semantics.
   3. **Attribution & R8 Keep Rules:** Completed Screen 17 attributions (LiteRT `1.4.2`, `all-MiniLM-L6-v2` Apache 2.0, ML Kit v2) and added explicit R8 rules for `@kotlinx.serialization.Serializable` `com.recall.app.core.ui.navigation.**` routes and `BiometricPrompt$AuthenticationCallback`.
   4. **Inert Transitive Dependencies Verified:** `:app:dependencies --configuration releaseRuntimeClasspath` confirms zero network/analytics/telemetry/deprecated crypto libraries; ML Kit v2's internal `firebase-encoders`/`firebase-components`/`firebase-annotations` remain inert offline with zero `INTERNET` permission.
+
+---
+
+## ADR-024: Release Bundle Configuration, Non-Hardcoded Upload Signing & 16 KB ELF Verification
+- **Status:** Accepted
+- **Context:** Phase 14 prepares Recall (`versionCode = 1`, `versionName = "1.0.0"`) for Play Console submission (`PLAY_STORE.md` & `ROADMAP.md`), requiring Play App Signing support without committed secrets, < 60 MB per-device Play downloads, 16 KB page-size `.so` compliance, and complete offline license attribution.
+- **Decision:**
+  1. **Configuration-Cache-Safe Upload Signing:** `app/build.gradle.kts` reads Play upload keystore coordinates via Gradle `providers.environmentVariable("RECALL_RELEASE_*")` or a gitignored `keystore.properties` template (`keystore.properties.example`), falling back safely to unsigned release builds when credentials are absent.
+  2. **AAB Splits & 16 KB Uncompressed Packaging:** Enabled `bundle { abi { enableSplit = true }; density { enableSplit = true }; language { enableSplit = false } }` and `packaging { jniLibs { useLegacyPackaging = false } }`. Verified all 8 64-bit ELF64 `.so` binaries (`arm64-v8a` & `x86_64`) inside `app-release.aab` (`52.95 MB` total / `~30.48 MB` `arm64-v8a` compressed payload) have `PT_LOAD p_align = 0x4000`.
+  3. **Offline Complete License Asset:** Derived resolved runtime Maven coordinates from `:app:dependencies --configuration releaseRuntimeClasspath` into `app/src/main/assets/open_source_licenses.txt` (loaded off `Dispatchers.Main` in Screen 17) and documented them alongside bundled model terms in `THIRD_PARTY_LICENSES.md` and `docs/PRIVACY_POLICY.md`.

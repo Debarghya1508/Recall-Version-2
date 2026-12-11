@@ -1,48 +1,105 @@
-# Google Play & Commercial Compliance — Recall
+# Google Play & Commercial Release Packet — Recall (`v1.0.0`)
 
-> **Target Platform:** Google Play Store (Commercial Release)  
-> **ADRs:** [DECISIONS.md](DECISIONS.md) (`ADR-001`, `ADR-002`, `ADR-005`, `ADR-006`, `ADR-009`, `ADR-010`)
-
----
-
-## 1. Verified Policy & Platform Requirements (2026)
-
-| Requirement | Policy / Rule | Recall Compliance Plan |
-| :--- | :--- | :--- |
-| **Target API Level** | Starting **August 31, 2026**, all new apps & updates must target **Android 16 (API 36)** or higher. | `compileSdk = 36`, `targetSdk = 36`, `minSdk = 26`. |
-| **16 KB Memory Page Size** | Apps targeting API 35+ with 64-bit native `.so` libraries must support 16 KB ELF alignment (enforced on Play updates starting **Feb 1, 2027**). | Use AGP `8.7+`, NDK `r28+` (if native code used), LiteRT `2.3.2` (not legacy TFLite), updated ML Kit v2; verify every `.so` in AAB via `readelf -l` (`p_align = 0x4000`). |
-| **Photo & Video Permissions** | `READ_MEDIA_IMAGES` / `READ_MEDIA_VIDEO` banned unless core use case is gallery/backup/file-manager & Play Console declaration is approved. | **Omit `READ_MEDIA_IMAGES` & `READ_MEDIA_VISUAL_USER_SELECTED` in v1.0.** Use permissionless Android Photo Picker (`PickMultipleVisualMedia`) + Share Intent (`ADR-002`). |
-| **Scoped Storage & Media Deletion** | Apps cannot silently delete user gallery media on Android 11+. | Use `MediaStore.createDeleteRequest()` system consent dialog when user requests gallery deletion in Recall Clean. |
-| **Notification Permission** | `POST_NOTIFICATIONS` requires runtime grant on Android 13+ (API 33+). | Requested contextually when user confirms their first reminder in Recall Remind; graceful in-app reminder list if denied. |
-| **Exact Alarm Restrictions** | `USE_EXACT_ALARM` restricted strictly to Alarm/Clock/Calendar core apps; causes Play rejection otherwise. `SCHEDULE_EXACT_ALARM` is denied by default on API 33+. | **Never declare `USE_EXACT_ALARM`.** Default to WorkManager / inexact `AlarmManager`. Only offer optional `SCHEDULE_EXACT_ALARM` opt-in with graceful fallback (`ADR-010`). |
-| **App Bundle & Signing** | Google Play mandates **Android App Bundle (`.aab`)** and **Play App Signing** for new apps. | Generate signed `.aab` in Phase 14; keep keystore offline/CI-secured; enable ABI splits for lean <60 MB downloads. |
-| **Privacy Policy & Data Safety** | Play Store requires a public Privacy Policy URL and accurate Data Safety form for all apps, even offline ones. | Publish static Privacy Policy page for Recall stating zero data collection, zero sharing, and 100% on-device processing. |
+> **Target Platform:** Google Play Store (`com.recall.app`)  
+> **App Version:** `versionCode = 1`, `versionName = "1.0.0"`  
+> **ADRs:** [DECISIONS.md](DECISIONS.md) (`ADR-001`, `ADR-002`, `ADR-005`, `ADR-006`, `ADR-009`, `ADR-010`, `ADR-014`, `ADR-023`)  
+> **Public Privacy Policy Draft:** [PRIVACY_POLICY.md](PRIVACY_POLICY.md)  
+> **License Attribution Matrix:** [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md)
 
 ---
 
-## 2. Google Play Data Safety Declaration Draft (v1.0)
+## 1. Verified Policy & Platform Compliance (2026)
 
-Because Recall omits `INTERNET` permission and processes 100% of data on-device:
-- **Does your app collect or share any of the required user data types?** -> **No.**
-- **Data collected:** None.
+| Requirement | Policy / Rule | Recall Verified Implementation | Status |
+| :--- | :--- | :--- | :--- |
+| **Target API Level** | Starting **August 31, 2026**, new apps & updates must target **Android 16 (API 36)+**. | `compileSdk = 36`, `targetSdk = 36`, `minSdk = 26`. | **Verified** |
+| **16 KB Memory Page Size** | API 35+ apps with 64-bit `.so` libraries must use 16 KB ELF alignment (`0x4000`) & uncompressed packaging. | `useLegacyPackaging = false` in `app/build.gradle.kts`; **all 8** `arm64-v8a` & `x86_64` `.so` files in `app-release.aab` verified at `min_p_align = 0x4000` (Section 3). | **Verified** |
+| **Photo & Video Permissions** | `READ_MEDIA_IMAGES` disallowed unless declared gallery/backup manager. | **Omitted** (`READ_MEDIA_IMAGES` & `READ_MEDIA_VISUAL_USER_SELECTED` absent). Uses permissionless `PickMultipleVisualMedia` + Share Intent (`ADR-002`). | **Verified** |
+| **Scoped Storage & Deletion** | Android 11+ prohibits silent gallery media deletion. | Recall Clean invokes `MediaStore.createDeleteRequest` system consent dialog (`ADR-019`). | **Verified** |
+| **Notification Permission** | `POST_NOTIFICATIONS` runtime grant on Android 13+. | Requested contextually upon user reminder confirmation; in-app reminder list remains accessible if denied. | **Verified** |
+| **Exact Alarm Restrictions** | `USE_EXACT_ALARM` prohibited outside Alarm/Clock/Calendar apps. | **Never declared.** Dual WorkManager + inexact `AlarmManager` fallback (`ADR-010`, `ADR-017`). | **Verified** |
+| **Network & Backup Hygiene** | Offline privacy guarantee. | `INTERNET` & `ACCESS_NETWORK_STATE` stripped via `tools:node="remove"`; `android:allowBackup="false"` enforced. | **Verified** |
+| **App Bundle & Signing** | Google Play mandates `.aab` and Play App Signing. | `bundle { abi { enableSplit = true }; density { enableSplit = true } }` configured in `app/build.gradle.kts`; release signing reads env/gitignored `keystore.properties` (zero hardcoded secrets). | **Verified** |
+
+---
+
+## 2. Observed Release Bundle & Binary Audit (`app-release.aab`)
+
+Measured directly from `:app:bundleRelease :app:assembleRelease` (`versionCode = 1`, `versionName = "1.0.0"`, R8 `isMinifyEnabled = true`, `isShrinkResources = true`):
+
+- **Generated Artifacts:**
+  - `app/build/outputs/bundle/release/app-release.aab`: **`52.95 MB`** (`55,517,230` bytes across all 4 ABIs + R8 mapping)
+  - `app/build/outputs/apk/release/app-release-unsigned.apk`: **`86.12 MB`** (`90,307,812` bytes universal all-ABI R8 release APK)
+- **AAB Size Component Breakdown (`app-release.aab`):**
+  - `base/assets/` (37 files, including `all-MiniLM-L6-v2-int8.tflite` + `vocab.txt` + `open_source_licenses.txt` + ML Kit bundled OCR assets): **`21.80 MB`** compressed (`25.22 MB` uncompressed)
+  - `base/dex/`: **`2.28 MB`** compressed (`4.85 MB` uncompressed)
+  - `base/lib/arm64-v8a/` (4 `.so` libraries): **`5.95 MB`** compressed (`14.84 MB` uncompressed)
+  - `base/lib/armeabi-v7a/` (4 `.so` libraries): **`4.66 MB`** compressed
+  - `base/lib/x86_64/` (4 `.so` libraries): **`6.63 MB`** compressed
+  - `base/lib/x86/` (4 `.so` libraries): **`6.81 MB`** compressed
+  - `base/res/` + `base/resources.pb` + `base/root/` + `base/manifest/`: **`0.45 MB`** compressed
+  - `BUNDLE-METADATA/.../baseline.prof` + `proguard.map` bundled cleanly for ART startup optimization & Play Console deobfuscation.
+- **Estimated Single-ABI (`arm64-v8a`) Compressed Payload:** **`~30.48 MB`** (`21.80 + 2.28 + 5.95 + 0.45`), well within the `< 60 MB` Play download target *(exact Play Console / `bundletool` delivery estimate should be confirmed upon upload)*.
+
+### Observed 64-Bit ELF `PT_LOAD` Alignment (`base/lib/arm64-v8a` & `x86_64`)
+
+| Native Library | ABI Size | Observed `PT_LOAD` Alignments | 16 KB Compliant (`>= 0x4000`) |
+| :--- | :--- | :--- | :--- |
+| `libandroidx.graphics.path.so` | `0.01 MB` | `[0x4000, 0x4000, 0x4000]` | **PASS** |
+| `libdatastore_shared_counter.so` | `0.01 MB` | `[0x4000, 0x4000, 0x4000, 0x4000]` | **PASS** |
+| `libmlkit_google_ocr_pipeline.so` | `10.55 MB` (`arm64`) / `11.09 MB` (`x86_64`) | `[0x4000, 0x4000, 0x4000]` | **PASS** |
+| `libtensorflowlite_jni.so` | `4.27 MB` (`arm64`) / `5.98 MB` (`x86_64`) | `[0x4000, 0x4000, 0x4000]` | **PASS** |
+
+---
+
+## 3. Google Play Console Submission Packet
+
+### 3.1 Store Listing Metadata Draft
+- **App Name (<= 30 chars):** `Recall: Offline Visual Memory` *(29 chars)*
+- **Short Description (<= 80 chars):** `Search screenshots offline with on-device OCR, semantic search & smart actions.` *(79 chars)*
+- **Full Description Draft:**
+  > **Capture anything. Find everything.**  
+  > **Offline. Intelligent. Private.**
+  >
+  > Smartphones fill up with hundreds of screenshots — UPI payment receipts, train tickets, flight confirmations, internship posts, recipes, Wi-Fi passwords, and notes. Traditional galleries only sort by date.
+  >
+  > Recall transforms your screenshots into a structured, private visual memory system that runs **100% offline on your device**:
+  > - **Hybrid Natural-Language Search:** Combine keyword search, exact PNR/UPI/amount matching, date filters, and on-device semantic meaning (`"Train ticket from last week"`, `"UPI payment of 500 rupees"`).
+  > - **Offline OCR (Latin & Devanagari):** Extracts text and clickable bounding boxes on-device — works in Airplane Mode with zero internet permission.
+  > - **Recall Lens & Smart Actions:** Tap amounts, URLs, phones, emails, PNRs, tracking IDs, or deadlines inside any screenshot to copy, open links, or confirm reminders.
+  > - **Ask Recall & Connected Memories:** Ask factual questions like `"How much did I pay for my train ticket?"` with highlighted source citations, or explore grouped bookings and receipts.
+  > - **Recall Clean & Biometric Lock:** Find exact or near-duplicate screenshots with system-confirmed cleanup, sensitive screenshot exclusion, `FLAG_SECURE` screen protection, and optional Biometric Lock.
+  >
+  > *Note on v1.0.0 scope: Searches recognized Latin and Devanagari text; unlabelled object/color-only search and Bengali script OCR are not supported in v1.0.*
+- **What's New (`1.0.0` Release Notes):**
+  - Initial v1.0.0 commercial release: offline OCR + on-device MiniLM semantic embeddings, hybrid search, Smart Collections, Recall Lens, Recall Remind, Ask Recall, Connected Memories, Recall Clean, Biometric Lock, and synthetic offline demo dataset.
+
+### 3.2 Google Play Data Safety Form Answers
+- **Collect or share any user data types?** -> **No.**
+- **Data collected:** None (`INTERNET` & `ACCESS_NETWORK_STATE` permissions are stripped via `tools:node="remove"`).
 - **Data shared with third parties:** None.
-- **Security practices:** Not applicable for transit (no network transmission); local app-private storage, Biometric lock, and Android Keystore protection documented in Privacy Policy.
-*(Note: Verify Google Play Console's current questionnaire wording at submission time.)*
+- **Security practices:** Local Android Keystore AES-GCM protection, optional `BiometricPrompt` lock, `FLAG_SECURE` privacy shielding, `allowBackup="false"`, and full one-tap index wipe documented in [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
+
+### 3.3 App Access & Reviewer Instructions (Play Console)
+- **Login required?** -> **No.** Recall requires no user account, cloud sign-in, or internet access.
+- **How reviewers can test core features immediately:**
+  1. Launch Recall and complete the 1-screen onboarding (no permissions required; works in Airplane Mode).
+  2. Tap **Load Demo Dataset** on Home (or Onboarding) to populate synthetic travel tickets, UPI receipts, internship postings, and receipts without selecting personal photos, or use **Import Screenshots** via Android Photo Picker.
+  3. Test Natural Language Search, Ask Recall (`"How much did I pay for my train ticket?"`), Recall Lens bounding-box actions, Recall Remind, Connected Memories, Recall Clean duplicate review, and **Settings -> Privacy & Security** Biometric Lock & Data Wipe.
 
 ---
 
-## 3. Dependency & Model Licensing Matrix
+## 4. Verified Dependency & Model License Matrix
 
-> **Rule:** Every library and bundled ML asset must have verified commercial redistribution rights before release.
+Complete verified coordinates (`releaseRuntimeClasspath`) are documented in [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) and bundled in-app in [open_source_licenses.txt](../app/src/main/assets/open_source_licenses.txt) (displayed offline on Screen 17). Key dependencies:
+- **AndroidX / Compose BOM (`2026.06.01`) / Room (`2.8.5`) / Work (`2.12.0`) / DataStore (`1.3.0`) / Biometric (`1.4.0`) / Hilt (`2.58`):** Apache 2.0
+- **Kotlin (`2.2.20`) / Coroutines (`1.10.2`) / Serialization (`1.9.0`) / Coil 3 (`3.3.0`, no `coil-network-*`):** Apache 2.0
+- **LiteRT (`1.4.2`) & `all-MiniLM-L6-v2` (INT8 quantized):** Apache 2.0
+- **ML Kit Text Recognition v2 (`16.0.1` Latin & Devanagari):** Google ML Kit Terms of Service
 
-| Component | Package / Artifact | License | Commercial Use | Verification Status |
-| :--- | :--- | :--- | :--- | :--- |
-| **AndroidX / Jetpack / Compose / Room / Hilt / WorkManager / DataStore / Biometric** | `androidx.*`, `com.google.dagger:hilt-*` | Apache 2.0 | Yes | Verified |
-| **Kotlin & Coroutines** | `org.jetbrains.kotlin:*` | Apache 2.0 | Yes | Verified |
-| **Coil 3** | `io.coil-kt.coil3:coil-compose` | Apache 2.0 | Yes | Verified (`3.6.3`) |
-| **ML Kit Text Recognition v2 (Bundled)** | `com.google.mlkit:text-recognition:16.0.1`, `text-recognition-devanagari:16.0.1` | Google ML Kit Terms of Service (`developers.google.com/ml-kit/terms`) | Yes (review attribution & terms) | Checked; final legal review in Phase 14 |
-| **LiteRT / MediaPipe Tasks** | `com.google.ai.edge.litert:2.3.2` / `com.google.mediapipe:tasks-text` | Apache 2.0 | Yes | Verified |
-| **Embedding Model (Candidate A/B)** | `universal_sentence_encoder.tflite` or `all-MiniLM-L6-v2` (quantized) | Apache 2.0 | Yes | Verified; re-verify exact HuggingFace/AI Edge card on download in Phase 4 |
-| **ObjectBox** *(Excluded)* | — | Apache 2.0 bindings / Proprietary core | Excluded in v1.0 (`ADR-003`) | Not used |
+---
 
-- **Open-Source License Attribution:** Integrate `com.mikepenz:aboutlibraries-compose` (or Gradle license plugin) in Phase 14 so Screen 17 renders complete, accurate OSS notices offline.
+## 5. Pre-Submission Operator Checklist (Human / Hardware Gates)
+1. Publish [PRIVACY_POLICY.md](PRIVACY_POLICY.md) to a public HTTPS URL (`Q-004`) and replace `[REPLACE_WITH_SUPPORT_EMAIL]`.
+2. Provision production Play upload keystore (`keystore.properties` gitignored or CI secrets `RECALL_RELEASE_*`) and run `./gradlew :app:bundleRelease --no-daemon` to generate the signed `.aab`.
+3. Run `bundletool build-apks` + `connectedDebugAndroidTest` on physical API 26–36 device (`ENV-001`) and verify TalkBack traversal, R8 release runtime flow, and Google Play Pre-Launch Report with 0 crashes.

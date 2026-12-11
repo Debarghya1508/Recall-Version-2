@@ -1,6 +1,6 @@
 # Known Issues, Technical Debt & Unresolved Questions — Recall
 
-> **Last Updated:** 2026-12-11 (Post-Phase 13 Independent Audit)  
+> **Last Updated:** 2026-12-11 (Post-Phase 14 Release Engineering)  
 > **Related Docs:** [DECISIONS.md](DECISIONS.md) | [PROGRESS.md](PROGRESS.md)
 
 ---
@@ -9,7 +9,7 @@
 
 | ID | Severity | Description | Resolution Path |
 | :--- | :--- | :--- | :--- |
-| **`ENV-001`** | **Low** | **Android Emulator & NDK Not Installed Yet:** Core Android SDK 36 (`platforms;android-36`, `build-tools;36.0.0`, `platform-tools` / `adb`) is installed for Gradle builds and physical-device ADB testing; Android Emulator system images and NDK `r28+` (~750 MB) were deferred to avoid premature disk bloat. | Install `ndk;28.2.13676358` before Phase 14 16 KB `.so` `readelf` audit (or Phase 12 if JNI NEON is evaluated) and an API 36 emulator image or physical device for UI tests. |
+| **`ENV-001`** | **Low** | **Android Emulator & NDK Not Installed Yet:** Core Android SDK 36 (`platforms;android-36`, `build-tools;36.0.0`, `platform-tools` / `adb`) is installed for Gradle builds and physical-device ADB testing; emulator system images and NDK were not required for pure-Kotlin/Java builds (and ELF64 `PT_LOAD 0x4000` headers were directly verified inside `app-release.aab`). | Connect physical API 26–36 Android hardware (or run on Linux CI emulator) to execute `connectedDebugAndroidTest`, `bundletool` delivery verification, live TalkBack walkthrough, and Play Console Pre-Launch Report. |
 | **`ENV-002`** | **Medium** | **Python Sandbox Access Restricted:** `python.exe` execution is restricted inside the agent sandbox (`ResourceUnavailable` / `UnauthorizedAccessException` on `anaconda3`). | Run Phase 12 `ml-eval/` Python scripts from an external user terminal/IDE environment. |
 | **`ENV-003`** | **Low** | **`android.exe` Embedded JRE Failure:** Android `cmdline-tools` `android.exe` fails loading its bundled Java 25 `jimage.dll` in this Windows shell. | SDK packages are managed directly via Google's `repository2-3.xml` or Android Studio SDK Manager UI; Gradle builds use Temurin JDK 21 directly. |
 | **`ENV-004`** | **Low** | **Windows Application Control Blocks Robolectric Native DLLs:** Windows Smart App Control blocks unsigned temporary DLLs (`conscrypt_openjdk_jni`, `robolectric-nativeruntime` SQLite). | Compose UI JVM tests use `@ConscryptMode(ConscryptMode.Mode.OFF)`; Room SQLite `@Fts4` DAO tests live in `src/androidTest/` for execution on Android/Linux CI emulators alongside pure-JVM schema tests. |
@@ -32,7 +32,7 @@
 
 ## 3. Open Technical Questions to Resolve via Experiments
 
-1. **`Q-001` (Phase 4 Decision + Remaining Device Benchmark):** `all-MiniLM-L6-v2-int8.tflite` (22.62 MiB) + `vocab.txt` (226 KB) + LiteRT `1.4.2` (`4.27 MiB arm64-v8a`) was selected and bundled (`ADR-014`). Unstripped universal debug APK is `108.01 MB` (`113,255,041` bytes); exact R8 + single-ABI AAB download footprint (`bundletool` vs 60 MB target), real-device P50/P95 embedding inference latency, and hardware TalkBack audit remain open until Phase 14 release build & connected-device verification (`ENV-001`).
-2. **`Q-002` (Phase 10 Implemented / Device Tuning Open):** `dHash`/`pHash` thresholds paired with distinct `TRANSACTION_ID`/`AMOUNT`/`DATE` receipt-template guardrails are implemented in `DuplicateFinder` and verified via unit tests; real-gallery perceptual threshold calibration awaits Phase 14 hardware evaluation.
+1. **`Q-001` (Phase 14 Release Bundle Measured / Device Runtime Open):** Full R8-minified `app-release.aab` measures **`52.95 MB`** (`55,517,230` bytes) with **`~30.48 MB`** compressed `arm64-v8a` payload (well below `< 60 MB` target) and all 8 64-bit `.so` files verified at **`0x4000`** (16 KB) ELF alignment. Real-device P50/P95 LiteRT/OCR latency, `bundletool` install verification, and Play Pre-Launch Report remain open until connected hardware execution (`ENV-001`).
+2. **`Q-002` (Phase 10 Implemented / Device Tuning Open):** `dHash`/`pHash` thresholds paired with distinct `TRANSACTION_ID`/`AMOUNT`/`DATE` receipt-template guardrails are implemented in `DuplicateFinder` and verified via unit tests; real-gallery perceptual threshold calibration awaits connected hardware evaluation.
 3. **`Q-003` (Phase 5/12 Benchmark):** Host JDK 21 10,000-vector scan (`6.66 ms` vector P95 / `9.45 ms` hybrid P95 via `ScaleAndEvaluationBenchmarkTest`) verified (`ADR-022`); on-device ARM64 `HybridSearchBenchmarkTest` & `ScreenshotDaoTest` remain compiled (`compileDebugAndroidTestKotlin`) and queued for hardware/Linux CI execution (`ENV-001`).
-4. **`Q-004` (Phase 14 Compliance):** Confirm exact Privacy Policy hosting URL (e.g., GitHub Pages or ChiSquareX domain) required for Google Play Console submission.
+4. **`Q-004` (Phase 14 Drafted / Hosting Pending):** Complete Privacy Policy authored in [PRIVACY_POLICY.md](PRIVACY_POLICY.md); operator must publish to a public HTTPS URL and populate the Play Console support email prior to store submission.

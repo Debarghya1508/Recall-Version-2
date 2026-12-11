@@ -1,0 +1,79 @@
+RECALL — OPEN-SOURCE SOFTWARE & ON-DEVICE MODEL NOTICES (v1.0.0)
+Generated from resolved :app releaseRuntimeClasspath artifacts and bundled model manifests.
+
+1. BUNDLED ON-DEVICE AI MODELS
+- Sentence-Transformers all-MiniLM-L6-v2 (INT8 quantized, litert asset) — Apache License 2.0
+- WordPiece Vocabulary (vocab.txt, all-MiniLM-L6-v2) — Apache License 2.0
+- Google ML Kit Text Recognition v2 (Latin & Devanagari bundled models) — Google ML Kit Terms of Service (https://developers.google.com/ml-kit/terms)
+
+2. RESOLVED ANDROID & KOTLIN RUNTIME LIBRARIES (Apache License 2.0 unless noted)
+- Kotlin Standard Library & Coroutines & Serialization:
+  * org.jetbrains.kotlin:kotlin-stdlib:2.2.20
+  * org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2
+  * org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2
+  * org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0
+  * org.jetbrains.kotlinx:atomicfu:0.28.0
+  * org.jetbrains:annotations:23.0.0
+
+- AndroidX / Jetpack & Compose (BOM 2026.06.01, Apache 2.0):
+  * androidx.activity:activity-compose:1.12.4
+  * androidx.annotation:annotation:1.10.0
+  * androidx.appcompat:appcompat:1.7.1
+  * androidx.biometric:biometric:1.4.0
+  * androidx.collection:collection-ktx:1.6.0
+  * androidx.compose.animation:animation:1.11.4
+  * androidx.compose.foundation:foundation:1.11.4
+  * androidx.compose.material3:material3:1.4.0
+  * androidx.compose.material:material-icons-extended:1.7.8
+  * androidx.compose.runtime:runtime:1.11.4
+  * androidx.compose.ui:ui:1.11.4
+  * androidx.core:core-ktx:1.18.0
+  * androidx.core:core-splashscreen:1.2.0
+  * androidx.datastore:datastore-preferences:1.3.0
+  * androidx.exifinterface:exifinterface:1.4.1
+  * androidx.fragment:fragment:1.6.2
+  * androidx.hilt:hilt-navigation-compose:1.3.0
+  * androidx.hilt:hilt-work:1.3.0
+  * androidx.lifecycle:lifecycle-process:2.10.0
+  * androidx.lifecycle:lifecycle-runtime-compose:2.10.0
+  * androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0
+  * androidx.navigation:navigation-compose:2.9.8
+  * androidx.profileinstaller:profileinstaller:1.4.1
+  * androidx.room:room-ktx:2.8.5 / room-runtime:2.8.5
+  * androidx.sqlite:sqlite-framework:2.6.2
+  * androidx.window:window:1.5.0
+  * androidx.work:work-runtime-ktx:2.12.0
+
+- Dependency Injection, Media & ML Runtime (Apache License 2.0):
+  * com.google.dagger:hilt-android:2.58
+  * com.google.ai.edge.litert:litert:1.4.2 / litert-api:1.4.2
+  * io.coil-kt.coil3:coil-compose:3.3.0 (core only; no coil-network module)
+  * com.squareup.okio:okio:3.17.0
+  * com.google.accompanist:accompanist-drawablepainter:0.37.3
+  * jakarta.inject:jakarta.inject-api:2.0.1 / javax.inject:javax.inject:1
+  * com.google.guava:listenablefuture:1.0
+  * com.google.code.findbugs:jsr305:3.0.2
+  * org.jspecify:jspecify:1.0.0
+
+- Google ML Kit & Transitive Play Services Recognition Components:
+  * com.google.mlkit:text-recognition:16.0.1
+  * com.google.mlkit:text-recognition-devanagari:16.0.1
+  * com.google.mlkit:text-recognition-bundled-common:17.0.0
+  * com.google.mlkit:common:18.11.0 / vision-common:17.3.0 / vision-interfaces:16.3.0
+  * com.google.android.gms:play-services-mlkit-text-recognition:19.0.1
+  * com.google.android.gms:play-services-mlkit-text-recognition-devanagari:16.0.1
+  * com.google.android.gms:play-services-base:18.5.0 / basement:18.4.0 / tasks:18.2.0
+  * com.google.android.odml:image:1.0.0-beta1
+  * Transitive ML Kit metadata helpers (offline inert; zero INTERNET permission in APK):
+    com.google.android.datatransport:transport-runtime:2.2.6,
+    com.google.firebase:firebase-components:16.1.0, firebase-encoders:16.1.0,
+    firebase-encoders-json:17.1.0, firebase-annotations:16.0.0
+
+APACHE LICENSE, VERSION 2.0 NOTICE
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+Unless required by applicable law or agreed to in writing, software distributed under the
+License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+either express or implied. See the License for the specific language governing permissions
+and limitations under the License.

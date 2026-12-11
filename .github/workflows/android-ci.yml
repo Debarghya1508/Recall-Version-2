@@ -9,7 +9,7 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v4
@@ -27,16 +27,19 @@ jobs:
         run: ./gradlew ktlintCheck detekt --no-daemon
 
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --no-daemon
+        run: ./gradlew :core:model:test testDebugUnitTest --no-daemon
 
-      - name: Build debug APK and run Android Lint
-        run: ./gradlew assembleDebug lintDebug --no-daemon
+      - name: Build debug APK, release AAB, and run Android Lint
+        run: ./gradlew assembleDebug bundleRelease lintDebug --no-daemon
 
-      - name: Verify Privacy Manifest Guardrails (No INTERNET / READ_MEDIA_IMAGES / USE_EXACT_ALARM)
+      - name: Verify Privacy Manifest Guardrails (Debug & Release Manifests)
         run: |
-          MANIFEST="app/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml"
-          test -f "$MANIFEST"
-          ! grep -q "android.permission.INTERNET" "$MANIFEST"
-          ! grep -q "android.permission.ACCESS_NETWORK_STATE" "$MANIFEST"
-          ! grep -q "android.permission.READ_MEDIA_IMAGES" "$MANIFEST"
-          ! grep -q "android.permission.USE_EXACT_ALARM" "$MANIFEST"
+          for MANIFEST in \
+            "app/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml" \
+            "app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml"; do
+            test -f "$MANIFEST"
+            ! grep -q "android.permission.INTERNET" "$MANIFEST"
+            ! grep -q "android.permission.ACCESS_NETWORK_STATE" "$MANIFEST"
+            ! grep -q "android.permission.READ_MEDIA_IMAGES" "$MANIFEST"
+            ! grep -q "android.permission.USE_EXACT_ALARM" "$MANIFEST"
+          done

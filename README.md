@@ -3,31 +3,44 @@
 > **Capture anything. Find everything.**  
 > **Offline. Intelligent. Private.**
 
-Recall is a privacy-first, commercial-grade Android productivity application developed for ChiSquareX that transforms unstructured device screenshots into an intelligent, searchable, interconnected, and actionable visual memory system—completely on-device and offline.
+Recall is a privacy-first, commercial-grade Android productivity application developed for ChiSquareX that transforms unstructured device screenshots into an intelligent, searchable, interconnected, and actionable visual memory system—completely on-device and offline (`zero INTERNET permission`).
 
 ---
 
-## Core Capabilities
+## Core Capabilities (v1.0.0)
 
-- **Permissionless Screenshot Ingestion (v1.0):** Import via Android Photo Picker, Share Intent (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`), or explore immediately using a bundled synthetic demo dataset.
-- **Offline OCR Intelligence:** On-device Latin & Devanagari text extraction with hierarchical bounding boxes (blocks, lines, elements) via bundled Google ML Kit Text Recognition v2.
-- **Hybrid Retrieval Engine:** Combines SQLite FTS4 lexical search, on-device dense semantic embeddings, exact entity matching (PNR, UPI IDs, amounts, transaction IDs), temporal/category filters, Reciprocal Rank Fusion (RRF), and entity-aware reranking.
-- **Smart Collections:** Multi-label automatic categorization across 12 categories with confidence scores, custom collections, favorites, and sensitive-content masking.
-- **Recall Lens:** Interactive bounding-box overlay, text selection, structured entity extraction (UPI IDs, amounts, dates, URLs, phones, emails, PNRs, tracking IDs), and user-confirmed smart actions.
-- **Recall Remind:** Deadline/event detection with user-confirmed reminder creation and local notifications.
-- **Ask Recall:** Offline extractive question answering with source screenshot citations and highlighted evidence.
-- **Connected Memories:** Cross-screenshot relationship discovery linking related trips, purchases, or projects.
-- **Recall Clean:** Exact SHA-256 and perceptual-hash near-duplicate detection with user-confirmed cleanup.
-- **Privacy & Security:** Zero `INTERNET` permission in v1.0, BiometricPrompt app lock, Android Keystore encryption for sensitive metadata, sensitive-item search exclusion, and PII-redacted logging.
+- **Permissionless Screenshot Ingestion:** Import via Android Photo Picker, Share Intent (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`), SHA-256 deduplication, or explore immediately using a bundled synthetic demo dataset.
+- **Offline OCR Intelligence:** On-device Latin & Devanagari text extraction with hierarchical bounding boxes (blocks, lines, elements) via bundled Google ML Kit Text Recognition v2 (`16.0.1`).
+- **Semantic Embeddings & Hybrid Retrieval:** Bundles `all-MiniLM-L6-v2-int8.tflite` + WordPiece `vocab.txt` on LiteRT `1.4.2`, fused with SQLite `@Fts4` lexical search, exact entity matching (PNR, UPI IDs, amounts, transaction IDs), temporal/category filters, RRF, and entity-aware reranking.
+- **Smart Collections:** Multi-label classification across 12 categories with confidence scores, custom collections, favorites, locked user overrides, and sensitive preview masking.
+- **Recall Lens:** Interactive bounding-box overlay with `CustomAccessibilityAction` TalkBack support, text selection, structured entity extraction (11 types), and user-confirmed smart actions.
+- **Recall Remind:** Deadline extraction with user-confirmed reminders, inexact dual `AlarmManager` + `WorkManager` scheduling (zero `USE_EXACT_ALARM`), sensitive notification redaction, and reboot/timezone recovery.
+- **Ask Recall:** Offline extractive QA with highlighted OCR block citations and deterministic numeric safety gates.
+- **Connected Memories:** Cross-screenshot graph discovery grouping related receipts, bookings, and itineraries with accept/rename/edit/reject controls.
+- **Recall Clean:** Exact SHA-256 + zero-mean 2D-DCT `pHash`/`dHash` near-duplicate detection with receipt-template guardrails and system-confirmed `MediaStore.createDeleteRequest` cleanup.
+- **Privacy & Security:** Zero `INTERNET`/`READ_MEDIA_IMAGES`/`USE_EXACT_ALARM` permissions, `allowBackup="false"`, `BiometricPrompt` app lock (`0s`/`60s`/`300s` grace), dynamic `FLAG_SECURE`, Keystore AES-GCM, PII-redacted logging, and full index wipe.
 
 ---
 
 ## Project Status
 
-- **Current Phase:** Phase 0 — Product Specification & Engineering Planning (**Complete / Pending Environment Setup for Phase 1**)
-- **Build Status:** Not yet initialized (Phase 1 initializes the Android Gradle project once JDK, Android SDK, and Git are configured).
+- **Current Milestone:** **v1.0.0 Release Candidate — Phases 0–14 Complete**
+- **Release Bundle:** R8-minified `app-release.aab` (`52.95 MB`, single `arm64-v8a` compressed payload `~30.48 MB`), all 64-bit native `.so` libraries verified at **16 KB (`0x4000`) ELF `PT_LOAD` alignment**.
+- **Automated Verification:** `91/91` JVM & Robolectric tests across 41 suites passing; `ktlintCheck`, `detekt`, `lintDebug`, `compileDebugAndroidTestKotlin`, `assembleDebug`, and `bundleRelease` green. See [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md), [docs/PROGRESS.md](docs/PROGRESS.md), and [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) for device-gated checks (`ENV-001`, `ENV-002`).
 
-See [docs/PROGRESS.md](docs/PROGRESS.md) for live status and [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) for current environment prerequisites.
+---
+
+## Building & Testing
+
+```powershell
+# Run full lint, static analysis, unit/Robolectric tests & debug APK
+.\gradlew.bat ktlintCheck detekt :core:model:test testDebugUnitTest assembleDebug lintDebug --no-daemon
+
+# Build R8-minified release AAB (unsigned unless keystore.properties or RECALL_RELEASE_* env vars are set)
+.\gradlew.bat :app:bundleRelease --no-daemon
+```
+
+See [keystore.properties.example](keystore.properties.example) for release upload signing setup without committing credentials.
 
 ---
 
@@ -36,24 +49,14 @@ See [docs/PROGRESS.md](docs/PROGRESS.md) for live status and [docs/KNOWN_ISSUES.
 - [AGENTS.md](AGENTS.md) — Engineering rules and governance for all contributors
 - [docs/RECALL_MASTER_SPECIFICATION.md](docs/RECALL_MASTER_SPECIFICATION.md) — Master product & system specification
 - [docs/PRD.md](docs/PRD.md) — Detailed Product Requirements Document
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Modular Clean Architecture & pipelines
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — 22-module Clean Architecture & pipelines
 - [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) — Material 3 theme & 17-screen UI/UX specification
 - [docs/AI_ML_SPEC.md](docs/AI_ML_SPEC.md) — OCR, embeddings, hybrid retrieval, QA, and evaluation design
 - [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) — Room schema, FTS4, vector storage, migrations
 - [docs/SECURITY.md](docs/SECURITY.md) — Threat model, Keystore, biometrics, privacy architecture
-- [docs/TESTING.md](docs/TESTING.md) — Test pyramid, benchmarks, and audit plan
-- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — Targets and scale budgets (100–10,000 screenshots)
-- [docs/PLAY_STORE.md](docs/PLAY_STORE.md) — Google Play policies, Data Safety, licensing
-- [docs/ROADMAP.md](docs/ROADMAP.md) — Phases 0–14 execution plan
-- [docs/DECISIONS.md](docs/DECISIONS.md) — Architecture Decision Records (ADRs)
-- [docs/PROGRESS.md](docs/PROGRESS.md) — Milestone tracking
-- [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) — Risks, technical debt, and open gaps
-
----
-
-## Prerequisites for Building (Phase 1+)
-
-- Android Studio (Ladybug / Meerkat / Narwhal or newer with AGP 8.7+ support)
-- JDK 17 or JDK 21
-- Android SDK Platform 36 (`compileSdk = 36`, `targetSdk = 36`), Build-Tools 35/36, NDK r28+ (if native verification/SIMD is added)
-- Git & GitHub CLI (`gh`) for repository initialization and remote push to `Recall Version 2`
+- [docs/TESTING.md](docs/TESTING.md) & [docs/AUDIT_REPORT.md](docs/AUDIT_REPORT.md) — Test pyramid, audit report & quality gates
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — Scale benchmarks (100–10,000 screenshots) & budgets
+- [docs/PLAY_STORE.md](docs/PLAY_STORE.md) & [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) — Play Console submission packet, ELF audit & Privacy Policy
+- [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) — Third-party library & ML model attributions
+- [docs/DECISIONS.md](docs/DECISIONS.md) — Architecture Decision Records (`ADR-001`–`ADR-024`)
+- [docs/PROGRESS.md](docs/PROGRESS.md) & [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) — Live milestone status & remaining environment gates

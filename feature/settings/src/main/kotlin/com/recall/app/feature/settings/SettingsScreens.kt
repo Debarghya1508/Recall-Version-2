@@ -35,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,7 +54,9 @@ import com.recall.app.core.security.BiometricCapability
 import com.recall.app.core.ui.components.RecallTopBar
 import com.recall.app.core.ui.theme.RecallSpacing
 import com.recall.app.core.ui.theme.RecallThemeTokens
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(
@@ -320,6 +324,18 @@ fun PrivacySecurityScreen(
 
 @Composable
 fun HelpAboutLicensesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var showFullNotices by rememberSaveable { mutableStateOf(false) }
+    val licenseLines by produceState(initialValue = emptyList<String>(), context) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                context.assets.open("open_source_licenses.txt")
+                    .bufferedReader()
+                    .use { it.readLines() }
+            }.getOrDefault(emptyList())
+        }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = { RecallTopBar(title = "Help, About & Licenses", onNavigateBack = onBack) },
@@ -357,6 +373,30 @@ fun HelpAboutLicensesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         "• LiteRT Runtime (`litert:1.4.2`) — Apache License 2.0\n" +
                         "• Sentence-Transformers all-MiniLM-L6-v2 (INT8 quantized) — Apache License 2.0",
                 )
+            }
+            if (licenseLines.isNotEmpty()) {
+                item {
+                    OutlinedButton(
+                        onClick = { showFullNotices = !showFullNotices },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            if (showFullNotices) {
+                                "Hide Full Dependency Notice List"
+                            } else {
+                                "View Complete Third-Party Dependency Notices"
+                            },
+                        )
+                    }
+                }
+                if (showFullNotices) {
+                    item {
+                        InfoSectionCard(
+                            title = "Complete Resolved Dependencies & Notices",
+                            body = licenseLines.joinToString("\n"),
+                        )
+                    }
+                }
             }
         }
     }

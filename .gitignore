@@ -24,7 +24,9 @@ captures/
 *.keystore
 *.p12
 *.pem
+*.pepk
 key.properties
+keystore.properties
 google-services.json
 
 # OS & Logs

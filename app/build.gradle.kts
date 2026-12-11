@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -6,6 +8,30 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+val keystorePropertiesFile = rootProject.layout.projectDirectory.file("keystore.properties")
+val keystorePropertiesContent = providers.fileContents(keystorePropertiesFile).asText.orNull
+val keystoreProps = Properties().apply {
+    if (!keystorePropertiesContent.isNullOrBlank()) {
+        load(keystorePropertiesContent.reader())
+    }
+}
+
+fun releaseConfigValue(envName: String, propKey: String): String? =
+    providers.environmentVariable(envName).orNull?.takeIf { it.isNotBlank() }
+        ?: keystoreProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFilePath = releaseConfigValue("RECALL_RELEASE_STORE_FILE", "storeFile")
+val releaseStorePassword = releaseConfigValue("RECALL_RELEASE_STORE_PASSWORD", "storePassword")
+val releaseKeyAlias = releaseConfigValue("RECALL_RELEASE_KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = releaseConfigValue("RECALL_RELEASE_KEY_PASSWORD", "keyPassword")
+val resolvedKeystoreFile = releaseStoreFilePath
+    ?.let { rootProject.layout.projectDirectory.file(it).asFile }
+    ?.takeIf { it.exists() }
+val hasReleaseSigning = resolvedKeystoreFile != null &&
+    releaseStorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null
+
 android {
     namespace = "com.recall.app"
 
@@ -13,18 +39,36 @@ android {
         applicationId = "com.recall.app"
         targetSdk = 36
         versionCode = 1
-        versionName = "1.0.0-alpha01"
+        versionName = "1.0.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = resolvedKeystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else null
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
         }
+    }
+
+    bundle {
+        abi { enableSplit = true }
+        density { enableSplit = true }
+        language { enableSplit = false }
     }
 
     buildFeatures {
@@ -33,6 +77,9 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
