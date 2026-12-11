@@ -33,7 +33,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -279,11 +278,7 @@ private fun RecallNavShell(
     }
 
     val onSelectTab: (TopLevelDestination) -> Unit = { dest ->
-        navController.navigate(dest.route) {
-            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
+        navigateTopLevelTab(navController, dest)
     }
 
     val startDestination: RecallRoute = if (onboardingCompleted) {
@@ -323,6 +318,24 @@ private fun RecallNavShell(
                     )
                 }
             }
+        }
+    }
+}
+
+private fun navigateTopLevelTab(navController: androidx.navigation.NavHostController, dest: TopLevelDestination) {
+    if (dest == TopLevelDestination.HOME) {
+        val popped = navController.popBackStack<RecallRoute.Home>(inclusive = false)
+        if (!popped) {
+            navController.navigate(RecallRoute.Home) {
+                popUpTo(0) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+    } else {
+        navController.navigate(dest.route) {
+            popUpTo<RecallRoute.Home> { saveState = true }
+            launchSingleTop = true
+            restoreState = true
         }
     }
 }

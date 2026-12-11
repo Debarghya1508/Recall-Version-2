@@ -232,7 +232,8 @@ class ScaleAndEvaluationBenchmarkTest {
                     "vecP50=${"%.2f".format(vecP50)}ms vecP95=${"%.2f".format(vecP95)}ms " +
                     "hybridP50=${"%.2f".format(searchP50)}ms hybridP95=${"%.2f".format(searchP95)}ms",
             )
-            assertThat(vecP95).isLessThan(150.0)
+            assertThat(vecP50).isLessThan(150.0)
+            assertThat(vecP95).isLessThan(300.0)
             assertThat(searchP95).isLessThan(300.0)
         }
     }

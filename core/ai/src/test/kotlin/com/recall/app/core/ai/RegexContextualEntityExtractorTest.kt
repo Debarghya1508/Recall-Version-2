@@ -101,4 +101,23 @@ class RegexContextualEntityExtractorTest {
         assertThat(upis.first().normalizedValue).isEqualTo("bob@unknownpsp")
         assertThat(upis.first().confidence).isEqualTo(ConfidenceLevel.LOW)
     }
+
+    @Test
+    fun `extracts contextual labeled amount when OCR drops currency glyph`() {
+        val doc = OcrDocument(
+            screenshotId = "shot_3",
+            rawText = "Paid to IRCTC Rail Connect\nAmount: 1,485.00\nTrain: 12005 Kalka Shatabdi",
+            normalizedText = "Paid to IRCTC Rail Connect\nAmount: 1,485.00\nTrain: 12005 Kalka Shatabdi",
+            detectedScripts = setOf(OcrScript.LATIN),
+            blocks = emptyList(),
+            engineVersion = 1,
+            processedAtMs = 1L,
+        )
+
+        val amounts = extractor.extract(doc).filter { it.type == EntityType.AMOUNT }
+        assertThat(amounts).hasSize(1)
+        assertThat(amounts.first().numericValue).isEqualTo(1485.0)
+        assertThat(amounts.first().currency).isEqualTo("INR")
+        assertThat(amounts.first().confidence).isEqualTo(ConfidenceLevel.MEDIUM)
+    }
 }

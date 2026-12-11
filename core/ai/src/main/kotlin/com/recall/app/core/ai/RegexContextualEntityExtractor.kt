@@ -247,6 +247,11 @@ private object IdentifierAmountExtractor {
     )
     private val amountBoostRegex =
         Regex("""\b(?:total|paid|fare|price|amount|bill|fee|stipend)\b""", RegexOption.IGNORE_CASE)
+    private val labeledAmountFallbackRegex = Regex(
+        """\b(?:amount(?:\s+paid)?|total(?:\s+fare|\s+paid)?|fare|paid|price|bill|fee|stipend)""" +
+            """\s*[:\-]\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{2}))\b""",
+        RegexOption.IGNORE_CASE,
+    )
 
     fun extract(
         screenshotId: String,
@@ -366,7 +371,9 @@ private object IdentifierAmountExtractor {
         out: MutableList<ExtractedEntity>,
     ) {
         val hasContext = amountBoostRegex.containsMatchIn(line)
+        var foundExplicitCurrency = false
         amountPrefixRegex.findAll(line).forEach { match ->
+            foundExplicitCurrency = true
             val currency = normalizeCurrency(match.groupValues[1])
             val value = match.groupValues[2].replace(",", "").toDoubleOrNull()
             if (value != null && value > 0.0) {
@@ -392,6 +399,7 @@ private object IdentifierAmountExtractor {
             }
         }
         amountSuffixRegex.findAll(line).forEach { match ->
+            foundExplicitCurrency = true
             val value = match.groupValues[1].replace(",", "").toDoubleOrNull()
             val currency = normalizeCurrency(match.groupValues[2])
             if (value != null && value > 0.0) {
@@ -410,6 +418,28 @@ private object IdentifierAmountExtractor {
                         bounds = bounds,
                     ),
                 )
+            }
+        }
+        if (!foundExplicitCurrency) {
+            labeledAmountFallbackRegex.findAll(line).forEach { match ->
+                val value = match.groupValues[1].replace(",", "").toDoubleOrNull()
+                if (value != null && value > 0.0) {
+                    val norm = "INR:${formatAmount(value)}"
+                    out.add(
+                        ExtractedEntity(
+                            id = EntityIdFactory.make(screenshotId, EntityType.AMOUNT, norm, blockId),
+                            screenshotId = screenshotId,
+                            blockId = blockId,
+                            type = EntityType.AMOUNT,
+                            rawValue = match.groupValues[1].trim(),
+                            normalizedValue = norm,
+                            numericValue = value,
+                            currency = "INR",
+                            confidence = ConfidenceLevel.MEDIUM,
+                            bounds = bounds,
+                        ),
+                    )
+                }
             }
         }
     }

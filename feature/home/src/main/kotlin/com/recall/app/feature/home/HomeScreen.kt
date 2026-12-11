@@ -206,7 +206,7 @@ fun HomeScreen(
                         icon = Icons.Default.PhotoLibrary,
                         title = "Your visual memory is empty",
                         description = "Import screenshots via Photo Picker or Share Intent. Offline OCR, " +
-                            "semantic search, and entity extraction start automatically in Phase 3.",
+                            "semantic search, and entity extraction start automatically on-device.",
                         primaryActionLabel = "Open Import & Queue",
                         onPrimaryAction = onOpenIndexing,
                     )
