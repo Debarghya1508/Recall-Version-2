@@ -353,8 +353,9 @@ fun HelpAboutLicensesScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         "Apache License 2.0\n" +
                         "• Kotlin, Coroutines, Serialization — Apache License 2.0\n" +
                         "• Coil 3 — Apache License 2.0\n" +
-                        "• Google ML Kit Text Recognition v2 — Google ML Kit Terms of Service\n" +
-                        "• LiteRT — Apache License 2.0",
+                        "• Google ML Kit Text Recognition v2 (Latin & Devanagari) — Google ML Kit Terms of Service\n" +
+                        "• LiteRT Runtime (`litert:1.4.2`) — Apache License 2.0\n" +
+                        "• Sentence-Transformers all-MiniLM-L6-v2 (INT8 quantized) — Apache License 2.0",
                 )
             }
         }

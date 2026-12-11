@@ -51,6 +51,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -300,22 +303,26 @@ private fun MemoryClusterCard(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .clip(MaterialTheme.shapes.small)
-                                .clickable { onOpenScreenshot(sid) },
+                                .clickable(role = Role.Button) { onOpenScreenshot(sid) }
+                                .semantics { contentDescription = "Open memory screenshot $sid" },
                         )
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                        IconButton(
+                            onClick = { onRemoveMember(sid) },
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(2.dp)
-                                .size(22.dp)
-                                .clickable { onRemoveMember(sid) },
+                                .size(48.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Remove from memory",
-                                modifier = Modifier.padding(3.dp),
-                            )
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                modifier = Modifier.size(22.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Remove from memory",
+                                    modifier = Modifier.padding(3.dp),
+                                )
+                            }
                         }
                     }
                 }

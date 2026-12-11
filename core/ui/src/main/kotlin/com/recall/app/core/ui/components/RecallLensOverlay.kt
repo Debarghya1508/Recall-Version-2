@@ -18,7 +18,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -91,7 +93,15 @@ fun RecallLensOverlay(
                         },
                     )
                 }
-                .semantics { contentDescription = "Interactive Recall Lens viewer" },
+                .semantics {
+                    contentDescription = "Interactive Recall Lens viewer with ${blocks.size} text blocks"
+                    customActions = blocks.take(25).map { block ->
+                        CustomAccessibilityAction(label = "Select block: ${block.text.take(40)}") {
+                            onSelectBlock(block)
+                            true
+                        }
+                    }
+                },
         ) {
             AsyncImage(
                 model = imageModel,

@@ -218,3 +218,14 @@ This document records resolved architectural decisions, trade-offs, and resoluti
   1. **Vector Scan Optimization (`VectorBlobCodec` + `InMemoryVectorIndex`):** Applied 4x loop unrolling in `dotProductNormalizedInt8` and cached a `@Volatile` contiguous `Array<VectorEntry>` snapshot rebuilt only on mutation, eliminating per-search lock overhead and list flattening allocations while preserving exact cosine results (`6.66 ms` P95 for 10,000 384-d vectors on JDK 21).
   2. **JNI NEON Deferred:** Keep pure Kotlin Int8 scan for v1.0 (no extra `.so` binary or 16 KB alignment risk); revisit JNI NEON only if future on-device Macrobenchmark exceeds 80 ms at 10,000 items.
   3. **ART Baseline Profile & Evaluation Suites:** Bundled `app/src/main/baseline-prof.txt`, fixed `.github/workflows/android-ci.yml` merged-manifest path (`merged_manifests/debug/processDebugManifest`), authored template-grouped zero-leakage Python evaluation in `ml-eval/`, and added executable Kotlin benchmarks (`ScaleAndEvaluationBenchmarkTest`).
+
+---
+
+## ADR-023: Phase 13 Accessibility Remediations, Dependency Audit & Release ProGuard Hardening
+- **Status:** Accepted
+- **Context:** Independent Phase 13 audit (`TESTING.md` §4) revealed four real hardening opportunities: a sub-`48.dp` thumbnail remove control on `ConnectedMemoriesScreen`, Canvas-only OCR rectangles on `RecallLensOverlay` without TalkBack action traversal, incomplete LiteRT/MiniLM license lines on Screen 17, and missing explicit `kotlinx.serialization` Navigation / `BiometricPrompt` rules in `app/proguard-rules.pro`.
+- **Decision:**
+  1. **TalkBack Canvas Action Exposure (`RecallLensOverlay`):** Exposed `SemanticsActions.CustomActions` (`"Select block: ..."`, up to 25 blocks) alongside explicit block-count content description so non-sighted TalkBack users can traverse and select OCR evidence blocks without visual touch coordinates.
+  2. **Minimum Touch Target Compliance (`ConnectedMemoriesScreen`):** Wrapped the `22.dp` remove badge inside a `48.dp` `IconButton` and added `Role.Button` + explicit screenshot semantics.
+  3. **Attribution & R8 Keep Rules:** Completed Screen 17 attributions (LiteRT `1.4.2`, `all-MiniLM-L6-v2` Apache 2.0, ML Kit v2) and added explicit R8 rules for `@kotlinx.serialization.Serializable` `com.recall.app.core.ui.navigation.**` routes and `BiometricPrompt$AuthenticationCallback`.
+  4. **Inert Transitive Dependencies Verified:** `:app:dependencies --configuration releaseRuntimeClasspath` confirms zero network/analytics/telemetry/deprecated crypto libraries; ML Kit v2's internal `firebase-encoders`/`firebase-components`/`firebase-annotations` remain inert offline with zero `INTERNET` permission.

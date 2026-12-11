@@ -57,7 +57,10 @@ class RecallLensOverlayUiTest {
             }
         }
 
-        val node = composeRule.onNodeWithContentDescription("Interactive Recall Lens viewer")
+        val node = composeRule.onNodeWithContentDescription(
+            "Interactive Recall Lens viewer",
+            substring = true,
+        )
         node.assertIsDisplayed()
         node.performTouchInput { click(center) }
         composeRule.mainClock.advanceTimeBy(500)

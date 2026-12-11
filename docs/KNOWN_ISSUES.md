@@ -1,6 +1,6 @@
 # Known Issues, Technical Debt & Unresolved Questions — Recall
 
-> **Last Updated:** 2026-12-10 (Post-Toolchain Setup)  
+> **Last Updated:** 2026-12-11 (Post-Phase 13 Independent Audit)  
 > **Related Docs:** [DECISIONS.md](DECISIONS.md) | [PROGRESS.md](PROGRESS.md)
 
 ---
@@ -32,7 +32,7 @@
 
 ## 3. Open Technical Questions to Resolve via Experiments
 
-1. **`Q-001` (Phase 4 Decision + Remaining Benchmark):** `all-MiniLM-L6-v2-int8.tflite` (22.62 MiB) + `vocab.txt` (226 KB) + LiteRT `1.4.2` (`4.27 MiB arm64-v8a`) was selected and bundled (`ADR-014`). Exact R8 + single-ABI AAB download footprint (`bundletool` vs 60 MB target), real-device P50/P95 embedding inference latency, and bilingual Hindi-Devanagari + English hybrid retrieval metrics remain open until an emulator/physical device & evaluation dataset run (`ENV-001`, Phase 12).
-2. **`Q-002` (Phase 10 Experiment):** What `dHash`/`pHash` Hamming distance threshold combined with entity-difference guardrails maximizes near-duplicate recall without false positives on uniform UPI payment receipt templates?
-3. **`Q-003` (Phase 5/12 Benchmark):** `HybridSearchBenchmarkTest` (1,000-row FTS4 + Int8 vector scan) compiled cleanly; measured P50/P95 search latency across 1,000–10,000 screenshots (~15,000 chunk vectors) on mid-range ARM64 hardware vs Kotlin primitive dot-product vs JNI NEON remains pending physical device/emulator execution (`ENV-001`, Phase 12).
+1. **`Q-001` (Phase 4 Decision + Remaining Device Benchmark):** `all-MiniLM-L6-v2-int8.tflite` (22.62 MiB) + `vocab.txt` (226 KB) + LiteRT `1.4.2` (`4.27 MiB arm64-v8a`) was selected and bundled (`ADR-014`). Unstripped universal debug APK is `108.01 MB` (`113,255,041` bytes); exact R8 + single-ABI AAB download footprint (`bundletool` vs 60 MB target), real-device P50/P95 embedding inference latency, and hardware TalkBack audit remain open until Phase 14 release build & connected-device verification (`ENV-001`).
+2. **`Q-002` (Phase 10 Implemented / Device Tuning Open):** `dHash`/`pHash` thresholds paired with distinct `TRANSACTION_ID`/`AMOUNT`/`DATE` receipt-template guardrails are implemented in `DuplicateFinder` and verified via unit tests; real-gallery perceptual threshold calibration awaits Phase 14 hardware evaluation.
+3. **`Q-003` (Phase 5/12 Benchmark):** Host JDK 21 10,000-vector scan (`6.66 ms` vector P95 / `9.45 ms` hybrid P95 via `ScaleAndEvaluationBenchmarkTest`) verified (`ADR-022`); on-device ARM64 `HybridSearchBenchmarkTest` & `ScreenshotDaoTest` remain compiled (`compileDebugAndroidTestKotlin`) and queued for hardware/Linux CI execution (`ENV-001`).
 4. **`Q-004` (Phase 14 Compliance):** Confirm exact Privacy Policy hosting URL (e.g., GitHub Pages or ChiSquareX domain) required for Google Play Console submission.
