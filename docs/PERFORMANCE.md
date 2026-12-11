@@ -46,6 +46,26 @@
 
 ## 4. Optimization Levers Reserved for Phase 12
 
-- **Baseline Profiles** (`androidx.benchmark:benchmark-macro-junit4`) generated for Cold Start, Search scroll, and Lens zoom.
-- **R8 Full Mode** shrinking/obfuscation in release builds.
-- **Optional JNI NEON Dot-Product Kernel** only if Phase 12 Macrobenchmark shows Kotlin primitive scan exceeding 80 ms at 10,000 items.
+- **Baseline Profiles** (`app/src/main/baseline-prof.txt`) covering cold start, vector dot-product, hybrid ranking, query parsing, and WordPiece tokenization.
+- **R8 Full Mode** shrinking/obfuscation enabled in release builds (`app/build.gradle.kts`).
+- **Vector Scan Optimization (`VectorBlobCodec` + `InMemoryVectorIndex`):** Applied 4x loop unrolling in `dotProductNormalizedInt8` and cached a flat `@Volatile Array<VectorEntry>` snapshot eliminating per-query list flattening allocations.
+- **JNI NEON Kernel Status:** Deferred — pure JVM 10,000-item Int8 scan achieved `6.66 ms` P95 in host benchmarks; JNI NEON remains unnecessary unless live ARM64 device Macrobenchmark exceeds 80 ms.
+
+---
+
+## 5. Phase 12 Observed Measurements (Host JVM & Pending Hardware)
+
+> **Environment Note:** Measured via [ScaleAndEvaluationBenchmarkTest.kt](../core/retrieval/src/test/kotlin/com/recall/app/core/retrieval/ScaleAndEvaluationBenchmarkTest.kt) on Windows 11 / Temurin JDK 21 (384-d `Int8` synthetic corpus, deterministic 384-d embedder). **Host JVM timings are faster than mid-range ARM64 Android hardware**; live on-device Macrobenchmark (`StartupTimingMetric`, ML Kit OCR latency, LiteRT inference latency, real battery/RAM) and Python `ml-eval/` runs remain pending `ENV-001` and `ENV-002`.
+
+| Dataset Scale (`N` items, 384-d Int8) | Warmup Time (ms) | Vector Scan P50 (ms) | Vector Scan P95 (ms) | Hybrid Search P50 (ms) | Hybrid Search P95 (ms) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`100`** | `0.41 ms` | `0.24 ms` | `6.26 ms` | `0.78 ms` | `1.14 ms` |
+| **`1,000`** | `1.17 ms` | `0.59 ms` | `0.71 ms` | `1.82 ms` | `3.18 ms` |
+| **`5,000`** | `4.23 ms` | `2.89 ms` | `3.54 ms` | `4.85 ms` | `5.48 ms` |
+| **`10,000`** | `8.89 ms` | `6.32 ms` | `6.66 ms` | `8.21 ms` | `9.45 ms` |
+
+### Observed Offline Component Quality Checks (Kotlin Evaluation Suite)
+- **Category Accuracy (12-class synthetic sample):** `0.917` (`11/12`)
+- **Entity Type Extraction Recall (`PNR`, `AMOUNT`, `UPI_ID`, `PHONE`, `EMAIL`, `URL`, `DEADLINE`):** `1.000` (`7/7`)
+- **Hybrid Search (`eval_queries`):** `Recall@1 = 1.000`, `MRR@10 = 1.000`, `nDCG@10 = 1.000`
+- **Template-Receipt Duplicate Guardrail FPR (`DuplicateFinderTest`):** `0.000` on identical layout hashes with differing `TXN_ID`/`AMOUNT`

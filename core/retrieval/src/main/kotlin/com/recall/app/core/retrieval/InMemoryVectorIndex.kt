@@ -51,6 +51,9 @@ class InMemoryVectorIndex @Inject constructor(
     private val entriesByScreenshot = LinkedHashMap<String, List<VectorEntry>>()
 
     @Volatile
+    private var flatSnapshot: Array<VectorEntry> = emptyArray()
+
+    @Volatile
     private var warmedUp = false
 
     suspend fun warmup(modelId: String, modelVersion: Int, expectedDim: Int): Int {
@@ -65,6 +68,7 @@ class InMemoryVectorIndex @Inject constructor(
                 .forEach { (id, items) ->
                     entriesByScreenshot[id] = items.map { it.toVectorEntry() }
                 }
+            rebuildSnapshotLocked()
             warmedUp = true
             loaded.size
         }
@@ -78,18 +82,21 @@ class InMemoryVectorIndex @Inject constructor(
             } else {
                 entriesByScreenshot[screenshotId] = converted
             }
+            rebuildSnapshotLocked()
         }
     }
 
     suspend fun removeScreenshot(screenshotId: String) {
         mutex.withLock {
             entriesByScreenshot.remove(screenshotId)
+            rebuildSnapshotLocked()
         }
     }
 
     suspend fun clear() {
         mutex.withLock {
             entriesByScreenshot.clear()
+            flatSnapshot = emptyArray()
             warmedUp = false
         }
     }
@@ -100,26 +107,26 @@ class InMemoryVectorIndex @Inject constructor(
         topK: Int = 200,
         minScore: Float = 0.20f,
     ): List<VectorHit> = withContext(defaultDispatcher) {
-        val snapshot = mutex.withLock {
-            entriesByScreenshot.values.flatten()
-        }
+        val snapshot = flatSnapshot
         if (snapshot.isEmpty()) return@withContext emptyList()
 
-        val bestByScreenshot = HashMap<String, VectorHit>(snapshot.size / 2 + 1)
-        for (entry in snapshot) {
+        val initialCap = minOf(topK * 4, snapshot.size).coerceAtLeast(16)
+        val bestByScreenshot = HashMap<String, VectorHit>(initialCap)
+        val queryDim = queryNormalized.size
+
+        for (i in snapshot.indices) {
+            val entry = snapshot[i]
             val allowed = allowedScreenshotIds == null || entry.screenshotId in allowedScreenshotIds
-            if (allowed && entry.quantized.size == queryNormalized.size) {
-                val sim = VectorBlobCodec.dotProductNormalizedInt8(queryNormalized, entry.quantized, entry.scale)
-                if (sim >= minScore) {
-                    val existing = bestByScreenshot[entry.screenshotId]
-                    if (existing == null || sim > existing.score) {
-                        bestByScreenshot[entry.screenshotId] = VectorHit(
-                            screenshotId = entry.screenshotId,
-                            score = sim,
-                            bestBlockId = entry.blockId,
-                        )
-                    }
-                }
+            if (!allowed || entry.quantized.size != queryDim) continue
+
+            val sim = VectorBlobCodec.dotProductNormalizedInt8(queryNormalized, entry.quantized, entry.scale)
+            val existing = bestByScreenshot[entry.screenshotId]
+            if (sim >= minScore && (existing == null || sim > existing.score)) {
+                bestByScreenshot[entry.screenshotId] = VectorHit(
+                    screenshotId = entry.screenshotId,
+                    score = sim,
+                    bestBlockId = entry.blockId,
+                )
             }
         }
 
@@ -130,8 +137,13 @@ class InMemoryVectorIndex @Inject constructor(
 
     fun isWarmedUp(): Boolean = warmedUp
 
-    suspend fun entryCount(): Int = mutex.withLock {
-        entriesByScreenshot.values.sumOf { it.size }
+    suspend fun entryCount(): Int = flatSnapshot.size
+
+    private fun rebuildSnapshotLocked() {
+        val total = entriesByScreenshot.values.sumOf { it.size }
+        val flat = ArrayList<VectorEntry>(total)
+        entriesByScreenshot.values.forEach { flat.addAll(it) }
+        flatSnapshot = flat.toTypedArray()
     }
 
     private fun EmbeddingEntity.toVectorEntry() = VectorEntry(

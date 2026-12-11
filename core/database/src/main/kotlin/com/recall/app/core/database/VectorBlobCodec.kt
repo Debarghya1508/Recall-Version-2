@@ -49,10 +49,27 @@ object VectorBlobCodec {
         require(query.size == quantized.size) {
             "Dimension mismatch: query=${query.size}, stored=${quantized.size}"
         }
-        var acc = 0f
-        for (i in query.indices) {
-            acc += query[i] * quantized[i].toInt()
+        val len = query.size
+        val unrolledEnd = len and UNROLL_MASK
+        var acc0 = 0f
+        var acc1 = 0f
+        var acc2 = 0f
+        var acc3 = 0f
+        var i = 0
+        while (i < unrolledEnd) {
+            acc0 += query[i] * quantized[i].toInt()
+            acc1 += query[i + 1] * quantized[i + 1].toInt()
+            acc2 += query[i + 2] * quantized[i + 2].toInt()
+            acc3 += query[i + 3] * quantized[i + 3].toInt()
+            i += 4
         }
-        return acc * scale
+        var tail = 0f
+        while (i < len) {
+            tail += query[i] * quantized[i].toInt()
+            i++
+        }
+        return ((acc0 + acc1) + (acc2 + acc3) + tail) * scale
     }
+
+    private const val UNROLL_MASK = -4
 }

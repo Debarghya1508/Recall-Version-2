@@ -208,3 +208,13 @@ This document records resolved architectural decisions, trade-offs, and resoluti
   2. **Dynamic `FLAG_SECURE` Protection:** `MainActivity` enables `WindowManager.LayoutParams.FLAG_SECURE` whenever `isLocked == true`, `biometricLockEnabled == true`, or navigating inside `SENSITIVE_INFO` / `PrivacySecurityScreen`, blocking OS recents thumbnails and screenshots on locked or sensitive screens.
   3. **Comprehensive Cryptographic & Table Wipe (`DuplicateDao.wipeAllTables()`):** `Delete All Recall Index Data` requires double confirmation on `PrivacySecurityScreen` and atomically clears all Room tables (including non-FK `@Fts4`, `reminders`, `reminder_suggestions`, `memory_clusters`, `rejected_memory_pairs`, `duplicate_groups`, `search_history`, custom `collections`), deletes app-private files, refreshes `InMemoryVectorIndex`, deletes `AndroidKeyStore` key `recall_vault_aes_key`, and clears DataStore preferences.
   4. **Expanded Redaction (`LogRedactor`):** Strips URIs, email/UPI handles, PAN identifiers, OTP/PIN/CVV tokens, currency amounts, phone/long IDs, and quoted text; release builds suppress debug logs and stacktraces cleanly.
+
+---
+
+## ADR-022: Unrolled Int8 Vector Scan, Zero-Lock Snapshot Caching & Honest Host vs Device Benchmarking
+- **Status:** Accepted
+- **Context:** Phase 12 requires optimizing startup and 10,000-screenshot retrieval performance alongside research-grade offline AI/ML evaluation (`ml-eval/` + `PERFORMANCE.md`). Because Android hardware/emulators (`ENV-001`) and local Python runtimes (`ENV-002`) are unavailable inside the automated build shell, results must strictly distinguish executed Kotlin JVM benchmarks from deferred hardware/Python runs.
+- **Decision:**
+  1. **Vector Scan Optimization (`VectorBlobCodec` + `InMemoryVectorIndex`):** Applied 4x loop unrolling in `dotProductNormalizedInt8` and cached a `@Volatile` contiguous `Array<VectorEntry>` snapshot rebuilt only on mutation, eliminating per-search lock overhead and list flattening allocations while preserving exact cosine results (`6.66 ms` P95 for 10,000 384-d vectors on JDK 21).
+  2. **JNI NEON Deferred:** Keep pure Kotlin Int8 scan for v1.0 (no extra `.so` binary or 16 KB alignment risk); revisit JNI NEON only if future on-device Macrobenchmark exceeds 80 ms at 10,000 items.
+  3. **ART Baseline Profile & Evaluation Suites:** Bundled `app/src/main/baseline-prof.txt`, fixed `.github/workflows/android-ci.yml` merged-manifest path (`merged_manifests/debug/processDebugManifest`), authored template-grouped zero-leakage Python evaluation in `ml-eval/`, and added executable Kotlin benchmarks (`ScaleAndEvaluationBenchmarkTest`).

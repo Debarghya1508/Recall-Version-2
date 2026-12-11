@@ -1,0 +1,10 @@
+HSPLcom/recall/app/RecallApplication;->onCreate()V
+HSPLcom/recall/app/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/recall/app/core/database/VectorBlobCodec;->dotProductNormalizedInt8([F[BF)F
+HSPLcom/recall/app/core/database/VectorBlobCodec;->l2Normalize([F)[F
+HSPLcom/recall/app/core/database/VectorBlobCodec;->quantizeInt8([F)Lcom/recall/app/core/database/VectorBlobCodec$QuantizedInt8;
+HSPLcom/recall/app/core/retrieval/InMemoryVectorIndex$searchTopK$2;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
+HSPLcom/recall/app/core/retrieval/SearchRepositoryImpl$search$2;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
+HSPLcom/recall/app/core/retrieval/QueryParser;->parse(Ljava/lang/String;J)Lcom/recall/app/core/retrieval/ParsedQueryFacets;
+HSPLcom/recall/app/core/retrieval/HybridRanker;->rank(Ljava/util/List;)Ljava/util/List;
+HSPLcom/recall/app/core/ai/WordPieceTokenizer;->tokenize(Ljava/lang/String;I)Lcom/recall/app/core/ai/WordPieceTokenizer$TokenizedInput;

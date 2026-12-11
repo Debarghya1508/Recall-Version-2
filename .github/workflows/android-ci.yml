@@ -34,7 +34,7 @@ jobs:
 
       - name: Verify Privacy Manifest Guardrails (No INTERNET / READ_MEDIA_IMAGES / USE_EXACT_ALARM)
         run: |
-          MANIFEST="app/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml"
+          MANIFEST="app/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml"
           test -f "$MANIFEST"
           ! grep -q "android.permission.INTERNET" "$MANIFEST"
           ! grep -q "android.permission.ACCESS_NETWORK_STATE" "$MANIFEST"
