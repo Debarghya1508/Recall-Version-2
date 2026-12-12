@@ -21,6 +21,7 @@ interface ScreenshotDao {
         SELECT * FROM screenshots
         WHERE (:includeSensitive = 1 OR is_sensitive = 0)
         ORDER BY captured_at_ms DESC
+        LIMIT 400
         """,
     )
     fun observeAll(includeSensitive: Boolean): Flow<List<ScreenshotEntity>>
@@ -58,7 +59,9 @@ interface ScreenshotDao {
     suspend fun findBySha256(sha256: String): ScreenshotEntity?
 
     @Query(
-        "SELECT * FROM screenshots WHERE indexing_status IN ('QUEUED', 'PROCESSING', 'FAILED_CORRUPT', 'FAILED_MODEL')",
+        "SELECT * FROM screenshots " +
+            "WHERE indexing_status IN ('QUEUED', 'PROCESSING', 'FAILED_CORRUPT', 'FAILED_MODEL') " +
+            "ORDER BY imported_at_ms DESC LIMIT 200",
     )
     fun observeIncompleteJobs(): Flow<List<ScreenshotEntity>>
 

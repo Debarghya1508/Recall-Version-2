@@ -56,6 +56,7 @@ class SettingsViewModelTest {
     private class NoOpSearchDao : SearchDao {
         var historyClearedCount = 0
         override suspend fun searchFtsIds(ftsQuery: String, includeSensitive: Boolean, limit: Int) = emptyList<String>()
+        override suspend fun loadIndexedEmbeddingsPage(limit: Int, offset: Int) = emptyList<EmbeddingEntity>()
         override suspend fun loadAllIndexedEmbeddings() = emptyList<EmbeddingEntity>()
         override suspend fun findExactEntities(normalizedValue: String, includeSensitive: Boolean) =
             emptyList<ExtractedEntityRow>()

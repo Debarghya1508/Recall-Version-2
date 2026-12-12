@@ -75,10 +75,11 @@ import androidx.lifecycle.viewModelScope
 import com.recall.app.core.common.TimeProvider
 import com.recall.app.core.database.dao.CollectionCountRow
 import com.recall.app.core.database.dao.CollectionDao
+import com.recall.app.core.database.dao.HomeMetricsRow
 import com.recall.app.core.database.dao.MemoryClusterDao
 import com.recall.app.core.database.dao.ReminderDao
-import com.recall.app.core.database.dao.ScreenshotDao
-import com.recall.app.core.database.entity.ScreenshotEntity
+import com.recall.app.core.database.dao.ScreenshotSummaryRow
+import com.recall.app.core.database.dao.VaultAndBatchDao
 import com.recall.app.core.datastore.UserPreferences
 import com.recall.app.core.datastore.UserPreferencesRepository
 import com.recall.app.core.model.AppResult
@@ -99,10 +100,12 @@ import com.recall.app.core.ui.theme.RecallSpacing
 import com.recall.app.core.ui.theme.RecallThemeTokens
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -135,16 +138,18 @@ data class HomeUiState(
 )
 
 private data class HomeDbSnapshot(
-    val screenshots: List<ScreenshotEntity>,
+    val metrics: HomeMetricsRow,
+    val recentRows: List<ScreenshotSummaryRow>,
     val jobsCount: Int,
     val remindersCount: Int,
     val clustersCount: Int,
     val collections: List<CollectionCountRow>,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class HomeViewModel @Inject constructor(
-    screenshotDao: ScreenshotDao,
+    vaultAndBatchDao: VaultAndBatchDao,
     reminderDao: ReminderDao,
     memoryClusterDao: MemoryClusterDao,
     collectionDao: CollectionDao,
@@ -160,20 +165,36 @@ class HomeViewModel @Inject constructor(
     private val statusMessageFlow = MutableStateFlow<String?>(null)
     private val recentFilterFlow = MutableStateFlow(HomeCaptureFilter.ALL)
 
-    private val dbSnapshotFlow = combine(
-        screenshotDao.observeAll(includeSensitive = false),
-        screenshotDao.observeIncompleteJobs(),
+    private val sevenDaysAgoMs: Long = timeProvider.nowEpochMs() - SEVEN_DAYS_MS
+
+    private val recentRowsFlow = recentFilterFlow.flatMapLatest { filter ->
+        vaultAndBatchDao.observeRecentSummaryRows(
+            includeSensitive = false,
+            onlyFavorites = filter == HomeCaptureFilter.FAVORITES,
+            minEpochMs = if (filter == HomeCaptureFilter.LAST_7_DAYS) sevenDaysAgoMs else 0L,
+            limit = 18,
+        )
+    }
+
+    private val countsFlow = combine(
+        vaultAndBatchDao.observeHomeMetrics(includeSensitive = false, sevenDaysAgoMs = sevenDaysAgoMs),
+        vaultAndBatchDao.observeIncompleteJobsCount(),
         reminderDao.observeReminders(),
         memoryClusterDao.observeClusters(),
         collectionDao.observeCollectionsWithCounts(),
-    ) { screenshots, jobs, reminders, clusters, collections ->
+    ) { metrics, jobsCount, reminders, clusters, collections ->
         HomeDbSnapshot(
-            screenshots = screenshots,
-            jobsCount = jobs.size,
+            metrics = metrics,
+            recentRows = emptyList(),
+            jobsCount = jobsCount,
             remindersCount = reminders.size,
             clustersCount = clusters.size,
             collections = collections,
         )
+    }
+
+    private val dbSnapshotFlow = combine(countsFlow, recentRowsFlow) { base, recent ->
+        base.copy(recentRows = recent)
     }
 
     private val controlsFlow = combine(
@@ -190,25 +211,15 @@ class HomeViewModel @Inject constructor(
         dbSnapshotFlow,
         controlsFlow,
     ) { db, controls ->
-        val sevenDaysAgoMs = timeProvider.nowEpochMs() - SEVEN_DAYS_MS
-        val filtered = when (controls.filter) {
-            HomeCaptureFilter.ALL -> db.screenshots
-            HomeCaptureFilter.FAVORITES -> db.screenshots.filter { it.isFavorite }
-            HomeCaptureFilter.LAST_7_DAYS -> db.screenshots.filter {
-                (it.contentDateMs ?: it.capturedAtMs) >= sevenDaysAgoMs
-            }
-        }
-        val ready = db.screenshots.count { it.indexingStatus == IndexingStatus.INDEXED.name }
-
         HomeUiState(
-            totalIndexedCount = db.screenshots.size,
-            readyCount = ready,
+            totalIndexedCount = db.metrics.totalCount,
+            readyCount = db.metrics.readyCount,
             activeJobsCount = db.jobsCount,
             remindersCount = db.remindersCount,
             clustersCount = db.clustersCount,
-            vaultedCount = db.screenshots.count { it.isVaulted },
-            favoritesCount = db.screenshots.count { it.isFavorite },
-            last7DaysCount = db.screenshots.count { (it.contentDateMs ?: it.capturedAtMs) >= sevenDaysAgoMs },
+            vaultedCount = db.metrics.vaultedCount,
+            favoritesCount = db.metrics.favoritesCount,
+            last7DaysCount = db.metrics.recentCount,
             autoImportEnabled = controls.prefs.autoImportScreenshots,
             mediaAccessLevel = controls.access,
             recentFilter = controls.filter,
@@ -218,20 +229,20 @@ class HomeViewModel @Inject constructor(
                 .map { HomeCollectionChipUi(id = it.id, name = it.name, itemCount = it.itemCount) },
             selectedIds = controls.selected,
             statusMessage = controls.statusMsg,
-            recentScreenshots = filtered.take(18).map { entity ->
+            recentScreenshots = db.recentRows.map { row ->
                 ScreenshotSummary(
-                    id = entity.id,
-                    thumbnailPath = entity.thumbnailPath,
-                    sourceUri = entity.sourceUri,
-                    mediaStatus = MediaStatus.valueOf(entity.mediaStatus),
-                    indexingStatus = IndexingStatus.valueOf(entity.indexingStatus),
-                    capturedAtMs = entity.capturedAtMs,
-                    contentDateMs = entity.contentDateMs,
-                    isFavorite = entity.isFavorite,
-                    isSensitive = entity.isSensitive,
-                    isDemo = entity.isDemo,
+                    id = row.id,
+                    thumbnailPath = row.thumbnailPath,
+                    sourceUri = row.sourceUri,
+                    mediaStatus = MediaStatus.valueOf(row.mediaStatus),
+                    indexingStatus = IndexingStatus.valueOf(row.indexingStatus),
+                    capturedAtMs = row.capturedAtMs,
+                    contentDateMs = row.contentDateMs,
+                    isFavorite = row.isFavorite,
+                    isSensitive = row.isSensitive,
+                    isDemo = row.isDemo,
                     categories = emptyList(),
-                    isVaulted = entity.isVaulted,
+                    isVaulted = row.isVaulted,
                 )
             },
         )

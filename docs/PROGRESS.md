@@ -1,7 +1,7 @@
 # Project Progress Log — Recall
 
-> **Current Phase:** v1.4.0 Flagship Interactive UI/UX & Constellation Upgrade Complete (`versionCode = 4`)  
-> **Last Updated:** 2026-12-11  
+> **Current Phase:** v1.4.1 Large-Library Crash Fix & Scaling Hardening Complete (`versionCode = 5`)  
+> **Last Updated:** 2026-12-12  
 > **Workspace:** `c:\Users\rikde\Desktop\recall v2`  
 > **GitHub Remote:** `https://github.com/Debarghya1508/Recall-Version-2`
 
@@ -29,7 +29,22 @@
 
 ---
 
-## 2. v1.4.0 (`ADR-029`) Verification Results (Observed)
+## 2. v1.4.1 (`ADR-030`) Crash Fix & Scaling Verification (Observed)
+
+- **Root Cause Eliminated:** Deobfuscated `OPPO CPH2737` crash (`ScreenshotDao_Impl.observeIncompleteJobs$lambda$0` throwing `IllegalStateException: Couldn't read row 979, col 0 from CursorWindow`) caused by unbounded `SELECT * FROM screenshots` cursors exceeding Android's `2 MB` `CursorWindow` ceiling at ~980 queued/indexed photos.
+- **Fixes Applied (`:core:database`, `:core:media`, `:core:retrieval`, `:feature:home`, `:app`):**
+  - Replaced Home & Job Flow `SELECT *` queries with scalar aggregates (`observeHomeMetrics`, `observeIncompleteJobsCount`), slim projections (`ScreenshotSummaryRow`, `IncompleteJobRow`), bounded `LIMIT`s across `ScreenshotDao` / `CollectionDao` / `DuplicateDao`, and `1000`-row paged `loadIndexedEmbeddingsPage` loading in `InMemoryVectorIndex` & `MemoryGraphRepositoryImpl`.
+  - Bumped `versionCode = 5`, `versionName = "1.4.1"`.
+- **Full v1.4.1 Gradle & Physical `OPPO CPH2737` Verification:**
+  - `.\gradlew.bat ktlintCheck detekt :core:model:test testDebugUnitTest :app:assembleRelease :app:bundleRelease lintDebug` + sequential `connectedDebugAndroidTest` across `:core:database`, `:core:ai`, and `:core:retrieval` -> **`BUILD SUCCESSFUL`** (exit `0`).
+  - **`112` unit & Robolectric Compose UI tests across `47` suites (`0` failures, `0` skipped, `0` errors)**.
+  - **`6` physical `OPPO CPH2737` instrumentation tests across `3` suites (`0` failures)**: `LiteRtTextEmbedderTest` (`1/1`, `1.284s`), `ScreenshotDaoTest` incl. **3,000-row `CursorWindow` stress test** + `MIGRATION_1_2` (`4/4`, `10.096s`), `HybridSearchBenchmarkTest` (`1/1`, `11.77s`).
+  - Live update (`install -r`) over existing `OPPO CPH2737` gallery DB: Cold start `804 ms` (`WaitTime: 833 ms`), `TOTAL PSS: 337,903 KB` during background sync/indexing, **`0` `logcat *:E` errors**, **`0` crashes**.
+  - `app-release.aab`: **`82.53 MB`** (`86,536,484` bytes across all 4 ABIs); `arm64-v8a`-filtered bundle entries incl. metadata: **`45.20 MB`** (`47,400,532` bytes), `versionCode="5"`, **0** forbidden permissions.
+
+---
+
+## 3. v1.4.0 (`ADR-029`) Verification Results (Observed)
 
 - **Flagship UI/UX, Interactive Constellation, Multi-Turn Ask & Lens Upgrades:**
   - **Design System & Navigation Motion (`:core:ui`, `MainActivity.kt`):** Added animated prompt marquee & AI pill in `RecallSearchPill`, spring press scale + scrim + haptics in `ScreenshotGridCard`, Canvas `MemoryCoverageRing` + `PulseDotIndicator` (all respecting `LocalReducedMotion`), hairline-divided `RecallBottomBar` & crested `RecallNavigationRail`, rounded pulsing highlights in `RecallLensOverlay`, and `RecallNavHost` fade/scale transitions.
@@ -48,7 +63,7 @@
 
 ---
 
-## 3. v1.3.0 (`ADR-028`) Verification Results (Observed)
+## 4. v1.3.0 (`ADR-028`) Verification Results (Observed)
 
 - **Intelligence, Memory Graph, Lens Export & Search Enhancements:**
   - **Ask Recall v2 (`QaIntentClassifier.kt` + `AskRecallEngineImpl.kt` + `AskRecallScreen.kt`):** Added `isListQuery` multi-item QA digests across up to 5 screenshots, `HAS_QR_BARCODE` filtering, broadened spend totals, `WIFI_CONFIG` / `QR_CODE` / `BARCODE` intent routing, structured `WIFI:S:...;P:...` credential formatting, one-tap answer copy with `SnackbarHost`, and new starter chips (`"What is my Wi-Fi password?"`, `"List all my PNRs"`).
@@ -66,7 +81,7 @@
 
 ---
 
-## 4. v1.2.0 (`ADR-027`) Verification Results (Observed)
+## 5. v1.2.0 (`ADR-027`) Verification Results (Observed)
 
 - **Duplicate Engine, Recall Clean UX & Production Hardening:**
   - **LSH Duplicate Engine (`DuplicateFinder.kt` + `DuplicateRepositoryImpl.kt`):** Replaced quadratic $O(N^2)$ pair scan with 8-band 16-bit LSH bucketing, EXIF-aware backfill decoding (`thumbnailPath` / `ImageDecoder`), `STRICT` / `BALANCED` / `BROAD` sensitivity tiers (`UserPreferencesRepository`), OCR/palette corroboration for recompressed/lightly cropped variants, `UPI_ID` / `QR_CODE` / `BARCODE` / `PHONE` & numeric OTP/order-ID conflict guardrails, and `Vaulted > Favorite > Entities > Resolution` keep-best ranking.
@@ -83,7 +98,7 @@
 
 ---
 
-## 5. Full Power Pack (`ADR-026`, v1.1) Baseline Results (Observed)
+## 6. Full Power Pack (`ADR-026`, v1.1) Baseline Results (Observed)
 
 - **Capabilities Shipped:**
   - **On-Device Vision AI & QR/Barcode Lens:** ML Kit Image Labeling (`17.0.9`) + Barcode/QR Scanning (`17.3.0`, extracting `QR_CODE`, `BARCODE`, `WIFI_CONFIG`, UPI/URL) + `DominantColorAnalyzer` HSV palette extraction + `chunk_index = -2` MiniLM visual vectors + `VisualSimilarityScorer` (**Find Similar** sheet in Recall Lens) + OCR `"Share"` action.

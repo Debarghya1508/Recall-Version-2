@@ -1,8 +1,8 @@
-# Google Play & Commercial Release Packet — Recall (`v1.4.0`)
+# Google Play & Commercial Release Packet — Recall (`v1.4.1`)
 
 > **Target Platform:** Google Play Store (`com.recall.app`)  
-> **App Version:** `versionCode = 4`, `versionName = "1.4.0"`  
-> **ADRs:** [DECISIONS.md](DECISIONS.md) (`ADR-001`, `ADR-005`, `ADR-006`, `ADR-009`, `ADR-010`, `ADR-014`, `ADR-023`, `ADR-025`, `ADR-026`, `ADR-027`, `ADR-028`, `ADR-029`)  
+> **App Version:** `versionCode = 5`, `versionName = "1.4.1"`  
+> **ADRs:** [DECISIONS.md](DECISIONS.md) (`ADR-001`, `ADR-005`, `ADR-006`, `ADR-009`, `ADR-010`, `ADR-014`, `ADR-023`, `ADR-025`, `ADR-026`, `ADR-027`, `ADR-028`, `ADR-029`, `ADR-030`)  
 > **Public Privacy Policy Draft:** [PRIVACY_POLICY.md](PRIVACY_POLICY.md)  
 > **License Attribution Matrix:** [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md)
 
@@ -25,15 +25,15 @@
 
 ## 2. Observed Release Bundle & Binary Audit (`app-release.aab`)
 
-Measured directly from `:app:bundleRelease :app:assembleRelease` (`versionCode = 4`, `versionName = "1.4.0"`, R8 `isMinifyEnabled = true`, `isShrinkResources = true`):
+Measured directly from `:app:bundleRelease :app:assembleRelease` (`versionCode = 5`, `versionName = "1.4.1"`, R8 `isMinifyEnabled = true`, `isShrinkResources = true`):
 
 - **Generated Artifacts:**
-  - `app/build/outputs/bundle/release/app-release.aab`: **`82.53 MB`** (`86,533,852` bytes across all 4 ABIs + R8 mapping)
+  - `app/build/outputs/bundle/release/app-release.aab`: **`82.53 MB`** (`86,536,484` bytes across all 4 ABIs + R8 mapping)
 - **AAB Size Component Breakdown (`app-release.aab`):**
   - `base/assets/` (including `all-MiniLM-L6-v2-int8.tflite` + `vocab.txt` + `open_source_licenses.txt` + ML Kit bundled OCR, Image Labeling & Barcode assets): **`24.28 MB`** compressed (`25,463,972` bytes)
-  - `base/dex/`: **`2.90 MB`** compressed (`3,043,108` bytes)
+  - `base/dex/`: **`2.90 MB`** compressed (`3,044,164` bytes)
   - `base/lib/arm64-v8a/` (6 `.so` libraries, including `libbarhopper_v3.so` & `libmlkitcommonpipeline.so`): **`12.20 MB`** compressed (`12,794,389` bytes)
-  - `base/res/`: **`0.15 MB`** compressed (`157,476` bytes); `arm64-v8a`-filtered bundle entries incl. metadata & `resources.pb`: **`45.20 MB`** (`47,397,900` bytes), well within the `< 60 MB` Play download target *(exact Play Console / `bundletool` delivery estimate should be confirmed upon upload)*.
+  - `base/res/`: **`0.15 MB`** compressed (`157,476` bytes); `arm64-v8a`-filtered bundle entries incl. metadata & `resources.pb`: **`45.20 MB`** (`47,400,532` bytes), well within the `< 60 MB` Play download target *(exact Play Console / `bundletool` delivery estimate should be confirmed upon upload)*.
   - All 4 ABIs (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) + `BUNDLE-METADATA/.../baseline.prof` + `proguard.map` bundled cleanly for Play ABI splits & ART startup optimization.
 
 ### Observed 64-Bit ELF `PT_LOAD` Alignment (`base/lib/arm64-v8a` & `x86_64`)

@@ -57,7 +57,7 @@ class ScreenshotRepositoryImpl @Inject constructor(
 ) : ScreenshotRepository {
 
     override fun observeAll(includeSensitive: Boolean): Flow<List<ScreenshotSummary>> =
-        screenshotDao.observeAll(includeSensitive).map { list -> list.map { it.toSummary() } }
+        vaultAndBatchDao.observeAllSummaryRows(includeSensitive).map { list -> list.map { it.toSummary() } }
 
     override fun observeById(id: String): Flow<ScreenshotDetail?> = combine(
         screenshotDao.observeById(id),
@@ -82,7 +82,7 @@ class ScreenshotRepositoryImpl @Inject constructor(
     }
 
     override fun observeIndexingJobs(): Flow<List<IndexingJobStatus>> =
-        screenshotDao.observeIncompleteJobs().map { rows ->
+        vaultAndBatchDao.observeIncompleteJobRows().map { rows ->
             rows.map { row ->
                 IndexingJobStatus(
                     screenshotId = row.id,
@@ -249,6 +249,25 @@ class ScreenshotRepositoryImpl @Inject constructor(
         val categoryById = SmartCategory.entries.associateBy { it.collectionId }
     }
 }
+
+internal fun com.recall.app.core.database.dao.ScreenshotSummaryRow.toSummary(
+    categories: List<SmartCategory> = emptyList(),
+): ScreenshotSummary = ScreenshotSummary(
+    id = id,
+    thumbnailPath = thumbnailPath,
+    sourceUri = sourceUri,
+    mediaStatus = MediaStatus.valueOf(mediaStatus),
+    indexingStatus = IndexingStatus.valueOf(indexingStatus),
+    capturedAtMs = capturedAtMs,
+    contentDateMs = contentDateMs,
+    isFavorite = isFavorite,
+    isSensitive = isSensitive,
+    isDemo = isDemo,
+    categories = categories,
+    visualTags = visualTags.split(',').mapNotNull { it.trim().takeIf(String::isNotEmpty) },
+    dominantColors = dominantColors.split(',').mapNotNull { it.trim().takeIf(String::isNotEmpty) },
+    isVaulted = isVaulted,
+)
 
 internal fun ScreenshotEntity.toSummary(categories: List<SmartCategory> = emptyList()): ScreenshotSummary =
     ScreenshotSummary(

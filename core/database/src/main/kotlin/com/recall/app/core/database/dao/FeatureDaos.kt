@@ -167,6 +167,32 @@ data class IndexDiagnosticsRow(
     val indexedMediaBytes: Long,
 )
 
+data class HomeMetricsRow(
+    val totalCount: Int,
+    val readyCount: Int,
+    val vaultedCount: Int,
+    val favoritesCount: Int,
+    val recentCount: Int,
+)
+
+data class IncompleteJobRow(val id: String, val indexingStatus: String, val failureReason: String?)
+
+data class ScreenshotSummaryRow(
+    val id: String,
+    val thumbnailPath: String?,
+    val sourceUri: String?,
+    val mediaStatus: String,
+    val indexingStatus: String,
+    val capturedAtMs: Long,
+    val contentDateMs: Long?,
+    val isFavorite: Boolean,
+    val isSensitive: Boolean,
+    val isDemo: Boolean,
+    val visualTags: String,
+    val dominantColors: String,
+    val isVaulted: Boolean,
+)
+
 @Dao
 interface CollectionDao {
     @Query(
@@ -206,11 +232,12 @@ interface CollectionDao {
         INNER JOIN screenshot_categories sc ON sc.screenshot_id = s.id
         WHERE sc.collection_id = :collectionId
         ORDER BY s.captured_at_ms DESC
+        LIMIT 400
         """,
     )
     fun observeScreenshotsInCollection(collectionId: String): Flow<List<ScreenshotEntity>>
 
-    @Query("SELECT * FROM screenshots WHERE is_favorite = 1 ORDER BY captured_at_ms DESC")
+    @Query("SELECT * FROM screenshots WHERE is_favorite = 1 ORDER BY captured_at_ms DESC LIMIT 400")
     fun observeFavoriteScreenshots(): Flow<List<ScreenshotEntity>>
 
     @Query("SELECT collection_id FROM screenshot_categories WHERE screenshot_id = :screenshotId")
@@ -306,6 +333,18 @@ interface SearchDao {
         SELECT e.* FROM embeddings e
         INNER JOIN screenshots s ON s.id = e.screenshot_id
         WHERE s.indexing_status = 'INDEXED'
+        ORDER BY e.screenshot_id ASC, e.chunk_index ASC
+        LIMIT :limit OFFSET :offset
+        """,
+    )
+    suspend fun loadIndexedEmbeddingsPage(limit: Int, offset: Int): List<EmbeddingEntity>
+
+    @Query(
+        """
+        SELECT e.* FROM embeddings e
+        INNER JOIN screenshots s ON s.id = e.screenshot_id
+        WHERE s.indexing_status = 'INDEXED'
+        LIMIT 2500
         """,
     )
     suspend fun loadAllIndexedEmbeddings(): List<EmbeddingEntity>
@@ -642,6 +681,7 @@ interface DuplicateDao {
         FROM screenshots
         WHERE (:includeSensitive = 1 OR is_sensitive = 0)
         ORDER BY captured_at_ms DESC
+        LIMIT 2000
         """,
     )
     suspend fun loadCleanupRows(includeSensitive: Boolean): List<CleanupScreenshotRow>
@@ -658,6 +698,7 @@ interface DuplicateDao {
         FROM screenshots
         WHERE (:includeSensitive = 1 OR is_sensitive = 0)
         ORDER BY captured_at_ms DESC
+        LIMIT 2000
         """,
     )
     fun observeCleanupRows(includeSensitive: Boolean): Flow<List<CleanupScreenshotRow>>
@@ -865,4 +906,76 @@ interface VaultAndBatchDao {
 
     @Query("SELECT id FROM screenshots")
     suspend fun findAllScreenshotIds(): List<String>
+
+    @Query(
+        """
+        SELECT id, thumbnail_path AS thumbnailPath, source_uri AS sourceUri,
+               media_status AS mediaStatus, indexing_status AS indexingStatus,
+               captured_at_ms AS capturedAtMs, content_date_ms AS contentDateMs,
+               is_favorite AS isFavorite, is_sensitive AS isSensitive, is_demo AS isDemo,
+               visual_tags AS visualTags, dominant_colors AS dominantColors,
+               is_vaulted AS isVaulted
+        FROM screenshots
+        WHERE (:includeSensitive = 1 OR is_sensitive = 0)
+        ORDER BY captured_at_ms DESC
+        LIMIT :limit
+        """,
+    )
+    fun observeAllSummaryRows(includeSensitive: Boolean, limit: Int = 400): Flow<List<ScreenshotSummaryRow>>
+
+    @Query(
+        """
+        SELECT COUNT(*) AS totalCount,
+               COALESCE(SUM(CASE WHEN indexing_status = 'INDEXED' THEN 1 ELSE 0 END), 0) AS readyCount,
+               COALESCE(SUM(CASE WHEN is_vaulted = 1 THEN 1 ELSE 0 END), 0) AS vaultedCount,
+               COALESCE(SUM(CASE WHEN is_favorite = 1 THEN 1 ELSE 0 END), 0) AS favoritesCount,
+               COALESCE(
+                   SUM(CASE WHEN COALESCE(content_date_ms, captured_at_ms) >= :sevenDaysAgoMs THEN 1 ELSE 0 END),
+                   0
+               ) AS recentCount
+        FROM screenshots
+        WHERE (:includeSensitive = 1 OR is_sensitive = 0)
+        """,
+    )
+    fun observeHomeMetrics(includeSensitive: Boolean, sevenDaysAgoMs: Long): Flow<HomeMetricsRow>
+
+    @Query(
+        """
+        SELECT id, thumbnail_path AS thumbnailPath, source_uri AS sourceUri,
+               media_status AS mediaStatus, indexing_status AS indexingStatus,
+               captured_at_ms AS capturedAtMs, content_date_ms AS contentDateMs,
+               is_favorite AS isFavorite, is_sensitive AS isSensitive, is_demo AS isDemo,
+               visual_tags AS visualTags, dominant_colors AS dominantColors,
+               is_vaulted AS isVaulted
+        FROM screenshots
+        WHERE (:includeSensitive = 1 OR is_sensitive = 0)
+          AND (:onlyFavorites = 0 OR is_favorite = 1)
+          AND COALESCE(content_date_ms, captured_at_ms) >= :minEpochMs
+        ORDER BY captured_at_ms DESC
+        LIMIT :limit
+        """,
+    )
+    fun observeRecentSummaryRows(
+        includeSensitive: Boolean,
+        onlyFavorites: Boolean,
+        minEpochMs: Long,
+        limit: Int = 24,
+    ): Flow<List<ScreenshotSummaryRow>>
+
+    @Query(
+        "SELECT COUNT(*) FROM screenshots " +
+            "WHERE indexing_status IN ('QUEUED', 'PROCESSING', 'FAILED_CORRUPT', 'FAILED_MODEL')",
+    )
+    fun observeIncompleteJobsCount(): Flow<Int>
+
+    @Query(
+        """
+        SELECT id, indexing_status AS indexingStatus, failure_reason AS failureReason
+        FROM screenshots
+        WHERE indexing_status IN ('QUEUED', 'PROCESSING', 'FAILED_CORRUPT', 'FAILED_MODEL')
+        ORDER BY imported_at_ms DESC
+        LIMIT :limit
+        """,
+    )
+    fun observeIncompleteJobRows(limit: Int = 200): Flow<List<IncompleteJobRow>>
 }

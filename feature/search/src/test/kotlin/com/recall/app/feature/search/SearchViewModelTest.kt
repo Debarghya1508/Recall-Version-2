@@ -61,6 +61,7 @@ class SearchViewModelTest {
         private val history = MutableStateFlow<List<SearchHistoryEntity>>(emptyList())
 
         override suspend fun searchFtsIds(ftsQuery: String, includeSensitive: Boolean, limit: Int) = emptyList<String>()
+        override suspend fun loadIndexedEmbeddingsPage(limit: Int, offset: Int): List<EmbeddingEntity> = emptyList()
         override suspend fun loadAllIndexedEmbeddings(): List<EmbeddingEntity> = emptyList()
         override suspend fun findExactEntities(normalizedValue: String, includeSensitive: Boolean) =
             emptyList<ExtractedEntityRow>()

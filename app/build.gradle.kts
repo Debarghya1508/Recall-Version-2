@@ -38,8 +38,8 @@ android {
     defaultConfig {
         applicationId = "com.recall.app"
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.4.0"
+        versionCode = 5
+        versionName = "1.4.1"
     }
 
     signingConfigs {

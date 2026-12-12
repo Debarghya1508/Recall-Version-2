@@ -11,6 +11,7 @@ import com.recall.app.core.database.entity.OcrBlockEntity
 import com.recall.app.core.database.entity.OcrDocumentEntity
 import com.recall.app.core.database.entity.ScreenshotEntity
 import com.recall.app.core.database.entity.ScreenshotFtsEntity
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -142,6 +143,56 @@ class ScreenshotDaoTest {
             upgraded.close()
             context.deleteDatabase(dbName)
         }
+    }
+
+    @Test
+    fun largeQueuedAndIndexedLibraryDoesNotOverflowCursorWindow() = runBlocking {
+        val dao = db.screenshotDao()
+        val largeColorBlob = ByteArray(64) { it.toByte() }
+        val longUriPrefix = "content://media/external/images/media/" + "x".repeat(180) + "/"
+        val longTags = "receipt,document,invoice,travel,qr,screenshot,mobile,interface,screen"
+
+        for (i in 0 until 3_000) {
+            val status = if (i < 1_500) "QUEUED" else "INDEXED"
+            dao.upsertScreenshot(
+                ScreenshotEntity(
+                    id = "large-$i",
+                    sha256 = "sha-large-$i",
+                    sourceType = "MEDIASTORE",
+                    sourceUri = "$longUriPrefix$i",
+                    privateMediaPath = "/data/user/0/com.recall.app/files/media/large-$i.jpg",
+                    thumbnailPath = "/data/user/0/com.recall.app/files/thumbs/large-$i.jpg",
+                    mediaStatus = "AVAILABLE",
+                    indexingStatus = status,
+                    failureReason = null,
+                    width = 1080,
+                    height = 2400,
+                    fileSizeBytes = 250_000L,
+                    capturedAtMs = 1_765_000_000_000L + i,
+                    contentDateMs = null,
+                    importedAtMs = 1_765_000_000_000L + i,
+                    dhash = i.toLong(),
+                    phash = i.toLong(),
+                    isSensitive = false,
+                    visualTags = longTags,
+                    dominantColors = "indigo,charcoal,white",
+                    colorSignature = largeColorBlob,
+                ),
+            )
+        }
+
+        val vDao = db.vaultAndBatchDao()
+        val metrics = vDao.observeHomeMetrics(includeSensitive = false, sevenDaysAgoMs = 0L).first()
+        assertEquals(3_000, metrics.totalCount)
+        assertEquals(1_500, metrics.readyCount)
+        assertEquals(1_500, vDao.observeIncompleteJobsCount().first())
+        assertEquals(200, vDao.observeIncompleteJobRows(limit = 200).first().size)
+        assertEquals(200, dao.observeIncompleteJobs().first().size)
+        assertEquals(
+            18,
+            vDao.observeRecentSummaryRows(false, onlyFavorites = false, minEpochMs = 0L, limit = 18).first().size,
+        )
+        assertEquals(400, vDao.observeAllSummaryRows(includeSensitive = false, limit = 400).first().size)
     }
 
     private fun createV1MinimalSchema(db: SupportSQLiteDatabase) {

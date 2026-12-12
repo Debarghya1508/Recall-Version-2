@@ -239,7 +239,7 @@ class MemoryGraphRepositoryImpl @Inject constructor(
                 .forEach { (k, v) -> catsByShot[k] = v.map { it.collectionId }.toSet() }
         }
 
-        val docLevelEmbeddings = searchDao.loadAllIndexedEmbeddings()
+        val docLevelEmbeddings = InMemoryVectorIndex.loadAllEmbeddingsPaged(searchDao)
             .groupBy { it.screenshotId }
             .mapValues { (_, rows) ->
                 val fullDoc = rows.firstOrNull { it.chunkIndex == 0 } ?: rows.first()

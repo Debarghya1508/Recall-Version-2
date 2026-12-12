@@ -136,6 +136,8 @@ class ScaleAndEvaluationBenchmarkTest {
                 .toList()
         }
 
+        override suspend fun loadIndexedEmbeddingsPage(limit: Int, offset: Int) = embeddings.drop(offset).take(limit)
+
         override suspend fun loadAllIndexedEmbeddings() = embeddings
         override suspend fun findExactEntities(normalizedValue: String, includeSensitive: Boolean) =
             entities.values.flatten().filter { it.normalizedValue == normalizedValue }

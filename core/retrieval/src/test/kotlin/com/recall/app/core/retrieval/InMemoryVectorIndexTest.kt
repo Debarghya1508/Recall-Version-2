@@ -18,6 +18,9 @@ class InMemoryVectorIndexTest {
         override suspend fun searchFtsIds(ftsQuery: String, includeSensitive: Boolean, limit: Int): List<String> =
             emptyList()
 
+        override suspend fun loadIndexedEmbeddingsPage(limit: Int, offset: Int): List<EmbeddingEntity> =
+            embeddings.drop(offset).take(limit)
+
         override suspend fun loadAllIndexedEmbeddings(): List<EmbeddingEntity> = embeddings
 
         override suspend fun findExactEntities(

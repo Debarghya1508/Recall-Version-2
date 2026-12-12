@@ -58,7 +58,7 @@ class InMemoryVectorIndex @Inject constructor(
 
     suspend fun warmup(modelId: String, modelVersion: Int, expectedDim: Int): Int {
         val loaded = withContext(ioDispatcher) {
-            searchDao.loadAllIndexedEmbeddings()
+            loadAllEmbeddingsPaged(searchDao)
                 .filter { it.modelId == modelId && it.modelVersion == modelVersion && it.dimension == expectedDim }
         }
         return mutex.withLock {
@@ -71,6 +71,21 @@ class InMemoryVectorIndex @Inject constructor(
             rebuildSnapshotLocked()
             warmedUp = true
             loaded.size
+        }
+    }
+
+    internal companion object {
+        const val EMBEDDING_PAGE_SIZE = 1000
+
+        suspend fun loadAllEmbeddingsPaged(searchDao: SearchDao): List<EmbeddingEntity> {
+            val all = ArrayList<EmbeddingEntity>()
+            var offset = 0
+            do {
+                val page = searchDao.loadIndexedEmbeddingsPage(EMBEDDING_PAGE_SIZE, offset)
+                all.addAll(page)
+                offset += page.size
+            } while (page.size >= EMBEDDING_PAGE_SIZE)
+            return all
         }
     }
 

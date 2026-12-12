@@ -63,6 +63,9 @@ class SearchRepositoryImplTest {
                 .map { it.id }
         }
 
+        override suspend fun loadIndexedEmbeddingsPage(limit: Int, offset: Int): List<EmbeddingEntity> =
+            embeddings.drop(offset).take(limit)
+
         override suspend fun loadAllIndexedEmbeddings(): List<EmbeddingEntity> = embeddings
         override suspend fun findExactEntities(normalizedValue: String, includeSensitive: Boolean) =
             emptyList<ExtractedEntityRow>()
