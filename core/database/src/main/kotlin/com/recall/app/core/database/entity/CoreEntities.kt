@@ -112,6 +112,7 @@ data class OcrDocumentEntity(
     @ColumnInfo(name = "word_count") val wordCount: Int,
     @ColumnInfo(name = "ocr_engine_version") val ocrEngineVersion: Int,
     @ColumnInfo(name = "processed_at_ms") val processedAtMs: Long,
+    @ColumnInfo(name = "layout_type", defaultValue = "UNKNOWN") val layoutType: String = "UNKNOWN",
 )
 
 @Entity(
@@ -137,6 +138,9 @@ data class OcrBlockEntity(
     @ColumnInfo(name = "bottom_norm") val bottomNorm: Float,
     @ColumnInfo(name = "script") val script: String,
     @ColumnInfo(name = "lines_json") val linesJson: String?,
+    @ColumnInfo(name = "page_number", defaultValue = "1") val pageNumber: Int = 1,
+    @ColumnInfo(name = "reading_order", defaultValue = "0") val readingOrder: Int = 0,
+    @ColumnInfo(name = "region_role", defaultValue = "UNKNOWN") val regionRole: String = "UNKNOWN",
 )
 
 @Fts4(tokenizer = FtsOptions.TOKENIZER_UNICODE61)

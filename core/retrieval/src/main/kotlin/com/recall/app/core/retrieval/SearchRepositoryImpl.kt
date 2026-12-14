@@ -1,6 +1,8 @@
 package com.recall.app.core.retrieval
 
 import com.recall.app.core.ai.TextEmbedder
+import com.recall.app.core.ai.VisionEmbeddingProvider
+import com.recall.app.core.ai.VisionPreprocessor
 import com.recall.app.core.common.DefaultDispatcher
 import com.recall.app.core.common.IoDispatcher
 import com.recall.app.core.common.RecallLogger
@@ -54,6 +56,8 @@ class SearchRepositoryImpl @Inject constructor(
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher,
     private val vaultAndBatchDao: VaultAndBatchDao?,
+    private val visionEmbeddingProvider: VisionEmbeddingProvider? = null,
+    private val vectorIndexEngine: VectorIndexEngine? = null,
 ) : SearchRepository {
 
     constructor(
@@ -73,6 +77,8 @@ class SearchRepositoryImpl @Inject constructor(
         ioDispatcher = ioDispatcher,
         defaultDispatcher = defaultDispatcher,
         vaultAndBatchDao = null,
+        visionEmbeddingProvider = null,
+        vectorIndexEngine = null,
     )
 
     override suspend fun findVisuallySimilar(
@@ -137,7 +143,8 @@ class SearchRepositoryImpl @Inject constructor(
             ensureVectorIndexSynced()
             val facets = QueryParser.parse(query.rawText, timeProvider.nowEpochMs())
             val semanticHits = runSemanticBranch(query.rawText)
-            val candidateIds = collectCandidateIds(facets, semanticHits, query)
+            val visualHits = runVisualSemanticBranch(query.rawText)
+            val candidateIds = collectCandidateIds(facets, semanticHits, visualHits, query)
 
             if (candidateIds.isEmpty()) {
                 return@withContext AppResult.Success(
@@ -146,7 +153,7 @@ class SearchRepositoryImpl @Inject constructor(
             }
 
             val response = withContext(defaultDispatcher) {
-                scoreAndBuildResponse(candidateIds, facets, semanticHits, query)
+                scoreAndBuildResponse(candidateIds, facets, semanticHits, visualHits, query)
             }
             AppResult.Success(response)
         }.getOrElse { error ->
@@ -202,9 +209,33 @@ class SearchRepositoryImpl @Inject constructor(
         }
     }
 
+    private suspend fun runVisualSemanticBranch(rawText: String): Map<String, InMemoryVectorIndex.VectorHit> {
+        val provider = visionEmbeddingProvider
+        val engine = vectorIndexEngine
+        val space = if (rawText.isBlank()) null else provider?.activeProvenance()
+        var hits: Map<String, InMemoryVectorIndex.VectorHit> = emptyMap()
+        if (provider != null && engine != null && space != null) {
+            engine.loadOrCreate(space) { emptyList() }
+            if (engine.activeCount(space) > 0) {
+                val emb = provider.embedTextQuery(rawText)
+                if (emb is AppResult.Success) {
+                    val normalized = VisionPreprocessor.l2Normalize(emb.value)
+                    hits = engine.searchTopK(
+                        space = space,
+                        queryNormalized = normalized,
+                        topK = MAX_BRANCH_CANDIDATES,
+                        minScore = HybridRanker.MIN_VISUAL_SEMANTIC_SCORE,
+                    ).associateBy { it.screenshotId }
+                }
+            }
+        }
+        return hits
+    }
+
     private suspend fun collectCandidateIds(
         facets: ParsedQueryFacets,
         semanticHits: Map<String, InMemoryVectorIndex.VectorHit>,
+        visualHits: Map<String, InMemoryVectorIndex.VectorHit>,
         query: SearchQuery,
     ): Set<String> {
         val pool = LinkedHashSet<String>()
@@ -221,6 +252,7 @@ class SearchRepositoryImpl @Inject constructor(
         }
 
         pool.addAll(semanticHits.keys)
+        pool.addAll(visualHits.keys)
 
         facets.exactIdentifiers.forEach { id ->
             val entityMatches = searchDao.findExactEntities(
@@ -244,8 +276,8 @@ class SearchRepositoryImpl @Inject constructor(
             }
         }
 
-        // Typo recovery pool: when direct FTS + vector results are sparse, evaluate fuzzy lexical matches.
-        if (pool.size < 12 && facets.lexicalTerms.any { it.length >= 4 }) {
+        // Typo & visual-attribute recovery pool when direct lexical/vector hits are sparse.
+        if (pool.size < 12 && (facets.isVisualAppearanceHint || facets.lexicalTerms.any { it.length >= 4 })) {
             pool.addAll(searchDao.findRecentIndexedIds(query.includeSensitive, MAX_FUZZY_POOL))
         }
 
@@ -333,6 +365,7 @@ class SearchRepositoryImpl @Inject constructor(
         candidateIds: Set<String>,
         facets: ParsedQueryFacets,
         semanticHits: Map<String, InMemoryVectorIndex.VectorHit>,
+        visualHits: Map<String, InMemoryVectorIndex.VectorHit>,
         query: SearchQuery,
     ): SearchResponse {
         val hydrated = hydrateCandidates(candidateIds, query.includeSensitive)
@@ -349,12 +382,15 @@ class SearchRepositoryImpl @Inject constructor(
                 preferContentDate = query.preferContentDate,
             )
             val semHit = semanticHits[row.id]
+            val visHit = visualHits[row.id]
+            val visualAttrBoost = computeVisualAttributeBoost(row, facets)
             HybridRanker.CandidateInput(
                 id = row.id,
-                lexicalScore = lexicalScores[row.id] ?: 0.0,
+                lexicalScore = (lexicalScores[row.id] ?: 0.0) + visualAttrBoost,
                 semanticScore = semHit?.score,
                 bestSemanticBlockId = semHit?.bestBlockId,
                 evaluation = eval,
+                visualSemanticScore = visHit?.score,
             )
         }
 
@@ -495,6 +531,7 @@ class SearchRepositoryImpl @Inject constructor(
             dominantColors = dominantColorsList,
             entities = hydrated.entitiesByShot[hit.id].orEmpty(),
             facets = facets,
+            visualSemanticScore = hit.visualSemanticScore,
         )
 
         return SearchResultItem(
@@ -531,14 +568,32 @@ class SearchRepositoryImpl @Inject constructor(
         }
     }
 
+    private fun computeVisualAttributeBoost(row: SearchCandidateRow, facets: ParsedQueryFacets): Double {
+        if (!facets.isVisualAppearanceHint) return 0.0
+        val attr = facets.visualAttributeTerms
+        val colorSet = row.dominantColors.lowercase().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val tagTokens = row.visualTags.lowercase().split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val normalizedColors = colorSet + buildSet {
+            if ("black" in colorSet) add("dark")
+            if ("white" in colorSet) add("light")
+        }
+        val colorHits = attr.count { it in normalizedColors }
+        val tagHits = attr.count { it in tagTokens }
+        return (colorHits * 0.45) + (tagHits * 0.35)
+    }
+
     private fun augmentVisualReasons(
         baseReasons: List<MatchReason>,
         visualTags: List<String>,
         dominantColors: List<String>,
         entities: List<ExtractedEntityRow>,
         facets: ParsedQueryFacets,
+        visualSemanticScore: Float? = null,
     ): List<MatchReason> {
         val extras = mutableListOf<MatchReason>()
+        if ((visualSemanticScore ?: 0f) >= HybridRanker.MIN_VISUAL_SEMANTIC_SCORE) {
+            extras += MatchReason(MatchReasonType.VISUAL_SEMANTIC, "Visual semantic match")
+        }
         val termsLower = facets.lexicalTerms.map { it.lowercase() }.toSet()
         val matchedObj = visualTags.firstOrNull { tag ->
             tag.lowercase().split(' ').any { it in termsLower }
@@ -546,7 +601,12 @@ class SearchRepositoryImpl @Inject constructor(
         if (matchedObj != null) {
             extras += MatchReason(MatchReasonType.VISUAL_OBJECT, "Object: $matchedObj")
         }
-        val matchedColor = dominantColors.firstOrNull { it.lowercase() in termsLower }
+        val matchedColor = dominantColors.firstOrNull { col ->
+            val lower = col.lowercase()
+            lower in termsLower ||
+                (lower == "black" && "dark" in termsLower) ||
+                (lower == "white" && "light" in termsLower)
+        }
         if (matchedColor != null) {
             extras += MatchReason(MatchReasonType.DOMINANT_COLOR, "Color: $matchedColor")
         }

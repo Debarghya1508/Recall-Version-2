@@ -142,7 +142,11 @@ class ScreenshotRepositoryImpl @Inject constructor(
                     }
                 }
                 val deleted = screenshotDao.deleteByIds(ids)
-                vectorIndexUpdater.deleteMemoryVectors(embeddingBuilder.activeProvenance, ids.toSet())
+                val idSet = ids.toSet()
+                vectorIndexUpdater.deleteMemoryVectors(embeddingBuilder.activeProvenance, idSet)
+                embeddingBuilder.activeVisionProvenance?.let { visionSpace ->
+                    vectorIndexUpdater.deleteMemoryVectors(visionSpace, idSet)
+                }
                 AppResult.Success(CleanupResult(removedFromRecallCount = deleted, freedBytesEstimate = freed))
             }.getOrElse { error ->
                 logger.e(TAG, "deleteScreenshots failed", error)
@@ -155,6 +159,7 @@ class ScreenshotRepositoryImpl @Inject constructor(
             cancelActiveJobs()
             duplicateDao.wipeAllTables()
             vectorIndexUpdater.clearSpace(embeddingBuilder.activeProvenance)
+            embeddingBuilder.activeVisionProvenance?.let { vectorIndexUpdater.clearSpace(it) }
             File(context.filesDir, SafeBitmapDecoder.MEDIA_DIR).deleteRecursively()
             File(context.filesDir, SafeBitmapDecoder.THUMBS_DIR).deleteRecursively()
             File(context.filesDir, VaultRepositoryImpl.VAULT_DIR).deleteRecursively()

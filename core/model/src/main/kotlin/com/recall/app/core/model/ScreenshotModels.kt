@@ -47,6 +47,9 @@ data class OcrBlock(
     val text: String,
     val bounds: NormalizedRect,
     val script: OcrScript,
+    val pageNumber: Int = 1,
+    val readingOrder: Int = blockIndex,
+    val regionRole: BlockRegionRole = BlockRegionRole.UNKNOWN,
 )
 
 data class OcrDocument(
@@ -57,4 +60,5 @@ data class OcrDocument(
     val blocks: List<OcrBlock>,
     val engineVersion: Int,
     val processedAtMs: Long,
+    val layoutType: DocumentLayoutType = DocumentLayoutType.UNKNOWN,
 )

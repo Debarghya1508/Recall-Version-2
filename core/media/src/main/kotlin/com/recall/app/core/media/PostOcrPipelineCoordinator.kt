@@ -1,9 +1,12 @@
 package com.recall.app.core.media
 
+import android.graphics.Bitmap
 import com.recall.app.core.ai.VisualAnalysisResult
 import com.recall.app.core.common.IoDispatcher
 import com.recall.app.core.model.IngestionStage
 import com.recall.app.core.model.MemoryGraphRepository
+import com.recall.app.core.model.MemoryVectorChunk
+import com.recall.app.core.model.ModelProvenance
 import com.recall.app.core.model.OcrDocument
 import com.recall.app.core.model.VectorIndexUpdater
 import javax.inject.Inject
@@ -116,16 +119,29 @@ class PostOcrPipelineCoordinator(
         )
     }
 
+    internal suspend fun buildOptionalVisionVectors(
+        screenshotId: String,
+        bitmap: Bitmap,
+    ): Pair<ModelProvenance, List<MemoryVectorChunk>>? = embeddingBuilder.buildVisionVector(screenshotId, bitmap)
+
     internal suspend fun publishVectorsAndFollowUp(
         screenshotId: String,
         doc: OcrDocument,
         artifacts: PostOcrStageArtifacts,
+        visionPayload: Pair<ModelProvenance, List<MemoryVectorChunk>>? = null,
     ) {
         if (artifacts.embeddings.succeeded && artifacts.embeddings.entities.isNotEmpty()) {
             vectorIndexUpdater?.upsertMemoryVectors(
                 provenance = embeddingBuilder.activeProvenance,
                 memoryId = screenshotId,
                 chunks = embeddingBuilder.toMemoryVectorChunks(screenshotId, artifacts.embeddings.entities),
+            )
+        }
+        if (visionPayload != null && visionPayload.second.isNotEmpty()) {
+            vectorIndexUpdater?.upsertMemoryVectors(
+                provenance = visionPayload.first,
+                memoryId = screenshotId,
+                chunks = visionPayload.second,
             )
         }
         runFollowUpTasks(screenshotId, doc, artifacts)

@@ -46,10 +46,12 @@ object DominantColorAnalyzer {
         }
 
         val colorCounts = LinkedHashMap<String, Int>()
+        val borderColorCounts = LinkedHashMap<String, Int>()
         val cellRed = LongArray(GRID_DIM * GRID_DIM)
         val cellGreen = LongArray(GRID_DIM * GRID_DIM)
         val cellBlue = LongArray(GRID_DIM * GRID_DIM)
         val cellCount = IntArray(GRID_DIM * GRID_DIM)
+        var borderPixels = 0
 
         for (y in 0 until height) {
             val gy = (y * GRID_DIM / height).coerceIn(0, GRID_DIM - 1)
@@ -70,6 +72,10 @@ object DominantColorAnalyzer {
                 val weight = if (inCenterY && x in (width / 5)..(width * 4 / 5)) 2 else 1
                 val colorName = classifyRgbColor(r, g, b)
                 colorCounts[colorName] = (colorCounts[colorName] ?: 0) + weight
+                if (isBorderPixel(x, y, width, height)) {
+                    borderPixels++
+                    borderColorCounts[colorName] = (borderColorCounts[colorName] ?: 0) + 1
+                }
             }
         }
 
@@ -83,22 +89,32 @@ object DominantColorAnalyzer {
         }
 
         val totalWeight = colorCounts.values.sum().coerceAtLeast(1)
-        val topColors = selectTopColors(colorCounts, totalWeight)
+        val topColors = selectTopColors(colorCounts, totalWeight, borderColorCounts, borderPixels.coerceAtLeast(1))
         return ColorFeatures(dominantColors = topColors, colorSignature = signature)
     }
 
-    private fun selectTopColors(counts: Map<String, Int>, totalWeight: Int): List<String> {
+    private fun selectTopColors(
+        counts: Map<String, Int>,
+        totalWeight: Int,
+        borderCounts: Map<String, Int>,
+        borderTotal: Int,
+    ): List<String> {
         val sorted = counts.entries.sortedByDescending { it.value }
         val nonNeutral = sorted.filter {
-            it.key !in NEUTRAL_COLORS && it.value >= (totalWeight * 0.06f)
+            it.key !in NEUTRAL_COLORS && it.value >= (totalWeight * 0.05f)
         }.map { it.key }
+        val dominantBg = borderCounts.entries
+            .firstOrNull { it.key in setOf("Black", "White") && it.value >= (borderTotal * 0.45f) }
+            ?.key
         if (nonNeutral.isNotEmpty()) {
             val neutrals = sorted.filter {
-                it.key in NEUTRAL_COLORS && it.value >= (totalWeight * 0.18f)
+                it.key in NEUTRAL_COLORS && it.value >= (totalWeight * 0.16f)
             }.map { it.key }
-            return (nonNeutral + neutrals).distinct().take(3)
+            return (nonNeutral + listOfNotNull(dominantBg) + neutrals).distinct().take(4)
         }
-        return sorted.filter { it.value >= (totalWeight * 0.12f) }.map { it.key }.take(3)
+        return (listOfNotNull(dominantBg) + sorted.filter { it.value >= (totalWeight * 0.12f) }.map { it.key })
+            .distinct()
+            .take(4)
     }
 
     internal fun classifyRgbColor(r: Int, g: Int, b: Int): String {
@@ -167,4 +183,10 @@ object DominantColorAnalyzer {
     }
 
     private val NEUTRAL_COLORS = setOf("White", "Gray", "Black")
+}
+
+private fun isBorderPixel(x: Int, y: Int, width: Int, height: Int): Boolean {
+    val bx = (width / 8).coerceAtLeast(1)
+    val by = (height / 8).coerceAtLeast(1)
+    return x < bx || x >= width - bx || y < by || y >= height - by
 }

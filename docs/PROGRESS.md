@@ -1,6 +1,6 @@
 # Project Progress Log — Recall
 
-> **Current Phase:** Phase 16 Complete -> Entering Phase 17 Recall Vision: True Multimodal Intelligence (`feat/recall-2.0`, base `6218834`)  
+> **Current Phase:** Phase 17 Complete -> Entering Phase 18 Multilingual Intelligence Engine (`feat/recall-2.0`, base `6218834`)  
 > **Last Updated:** 2026-12-15  
 > **Workspace:** `c:\Users\rikde\Desktop\recall v2`  
 > **GitHub Remote:** `https://github.com/Debarghya1508/Recall-Version-2`
@@ -28,7 +28,22 @@
 | **Phase 14** | Release Engineering & Play Store Preparation | **Completed** | Release R8 `.aab` (`52.98 MB` / `~30.48 MB` `arm64-v8a` payload), all 8 64-bit `.so` ELF `PT_LOAD 0x4000` aligned, Play signing config, [PRIVACY_POLICY.md](PRIVACY_POLICY.md), [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) + Screen 17 offline notices, [PLAY_STORE.md](PLAY_STORE.md) submission packet |
 | **Phase 15** | Recall 2.0 Baseline Audit & Planning | **Completed** | Audited commit `6218834` (`112/112` unit tests across `47` suites, `82.53 MB` `.aab`); authored [RECALL_2_BASELINE_AUDIT.md](RECALL_2_BASELINE_AUDIT.md), [RECALL_2_MASTER_PLAN.md](RECALL_2_MASTER_PLAN.md), [RECALL_2_ARCHITECTURE.md](RECALL_2_ARCHITECTURE.md), [RECALL_2_RISK_REGISTER.md](RECALL_2_RISK_REGISTER.md), [RECALL_2_ACCEPTANCE_CRITERIA.md](RECALL_2_ACCEPTANCE_CRITERIA.md) |
 | **Phase 16** | Recall Core: Persistent Memory Infrastructure | **Completed** | Unified `MemoryItem` + Room `MIGRATION_2_3`, checksummed versioned binary `PersistentQuantizedVectorEngine` + `VectorIndexUpdater`, `LiteRtTextEmbedder` mutex, 9-stage durable pipeline + pause/resume/thermal/debounce, `124` unit tests (`60` suites) + `9/9` physical `CPH2737` androidTests; [QUALIFICATION_PERSISTENT_INDEX.md](QUALIFICATION_PERSISTENT_INDEX.md) |
-| **Phase 17** | Recall Vision: True Multimodal Intelligence | **Next** | Benchmark commercially licensed CLIP-family encoders, visual semantic index space & layout-aware PDF chunking |
+| **Phase 17** | Recall Vision: True Multimodal Intelligence | **Completed** | Audited optional `VisionEmbeddingProvider` + `ModelLicenseRegistry`, isolated multimodal vector RRF fusion, `DominantColorAnalyzer` dark/light bg + visual attr search, `DocumentLayoutAnalyzer` (7 layouts + provenance), `BreakIterator` Unicode-safe `TextChunker`, Room `MIGRATION_3_4` (`4.json`), `133` unit tests (`62` suites) + `10/10` physical `CPH2737` androidTests; [QUALIFICATION_MULTIMODAL_VISION.md](QUALIFICATION_MULTIMODAL_VISION.md) |
+| **Phase 18** | Multilingual Intelligence Engine | **Next** | Script routing (Latin/Devanagari/Bengali eval), multilingual retrieval benchmark, Indian contextual normalization |
+
+---
+
+## 1B. Recall 2.0 Phase 17 Verification Results (`ADR-032`, Observed)
+
+- **Capabilities Implemented:**
+  - **Multimodal Vision Engine (`:core:model`, `:core:ai`, `ml-eval/`):** [MultimodalModels.kt](../core/model/src/main/kotlin/com/recall/app/core/model/MultimodalModels.kt), [VisionEmbeddingEngine.kt](../core/ai/src/main/kotlin/com/recall/app/core/ai/VisionEmbeddingEngine.kt) (`ModelLicenseRegistry` + `VisionPreprocessor` + `LiteRtClipDualEncoder`), plus offline benchmark/conversion scripts `ml-eval/multimodal_benchmark.py` and `ml-eval/test_multimodal.py`.
+  - **Layout-Aware Document Processing & Unicode-Safe Chunking (`:core:ai`, `:core:database`):** [DocumentLayoutAnalyzer.kt](../core/ai/src/main/kotlin/com/recall/app/core/ai/DocumentLayoutAnalyzer.kt) (`RECEIPT_INVOICE`, `TICKET_BOARDING_PASS`, `ACADEMIC_DOCUMENT`, `EXAM_NOTICE`, `PRODUCT_INFO`, `CONVERSATION`, `STRUCTURED_TABLE` + `BlockRegionRole` + provenance-bound `DocumentFieldPair`), `BreakIterator` grapheme-safe & page-aware [TextChunker.kt](../core/ai/src/main/kotlin/com/recall/app/core/ai/TextChunker.kt), Room `v4` `MIGRATION_3_4` + [4.json](../core/database/schemas/com.recall.app.core.database.RecallDatabase/4.json).
+  - **Visual Reasoning, Attributes & Page Continuity (`:core:ai`, `:core:retrieval`, `:core:media`):** [DominantColorAnalyzer.kt](../core/ai/src/main/kotlin/com/recall/app/core/ai/DominantColorAnalyzer.kt) border background polarity detection, [QueryParser.kt](../core/retrieval/src/main/kotlin/com/recall/app/core/retrieval/QueryParser.kt) visual attribute parsing, [HybridRanker.kt](../core/retrieval/src/main/kotlin/com/recall/app/core/retrieval/HybridRanker.kt) & [SearchRepositoryImpl.kt](../core/retrieval/src/main/kotlin/com/recall/app/core/retrieval/SearchRepositoryImpl.kt) isolated `WEIGHT_VISUAL_SEMANTIC` RRF branch + visual attribute boosts, [VisualSimilarityScorer.kt](../core/retrieval/src/main/kotlin/com/recall/app/core/retrieval/VisualSimilarityScorer.kt) document page continuity scorer, and [IndexScreenshotWorker.kt](../core/media/src/main/kotlin/com/recall/app/core/media/IndexScreenshotWorker.kt) integration.
+- **Automated Verification (`.\gradlew.bat ktlintCheck detekt :core:model:test testDebugUnitTest :app:bundleRelease lintDebug --no-daemon` -> `BUILD SUCCESSFUL`, 2031 tasks):**
+  - **`133` unit & Robolectric tests across `62` suites (`0` failures, `0` skipped, `0` errors)** — including `MultimodalAndDocumentLayoutTest` and `MultimodalSearchAndContinuityTest`.
+  - **Physical `OPPO CPH2737` (`arm64-v8a`, Android 16) Instrumentation Gate (`10/10` passed, `0` failures, `0` skipped):** `:core:database` `7/7` (incl. `v1->v4` & standalone `MIGRATION_3_4`), `:core:ai` `2/2`, `:core:retrieval` `1/1`.
+  - **Release `.aab` & Manifest Audit:** `app-release.aab` = `86,605,249` bytes (`82.59 MB`), **0** network or exact-alarm permissions.
+  - **Honest Blockers Recorded:** Python `ml-eval/multimodal_benchmark.py` execution is `Blocked (ENV-002: Python runtime not installed)`; real `.tflite` CLIP vision inference awaits user-provisioned/Play-Asset-Delivery pack so core `.aab` stays compact.
 
 ---
 

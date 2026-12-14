@@ -63,7 +63,13 @@ object QueryParser {
 
     private val visualColorWords = setOf(
         "red", "blue", "green", "yellow", "black", "white", "pink", "purple",
-        "orange", "brown", "grey", "gray", "photo", "picture", "wearing",
+        "orange", "brown", "grey", "gray", "dark", "light", "photo", "picture", "wearing",
+    )
+
+    private val visualSceneWords = setOf(
+        "background", "warning", "error", "alert", "mountain", "mountains", "lake",
+        "river", "sky", "tree", "beach", "sunset", "shirt", "shoe", "shoes", "car",
+        "flower", "portrait", "selfie", "qr", "barcode",
     )
 
     fun parse(rawQuery: String, nowEpochMs: Long, zoneId: ZoneId = ZoneId.systemDefault()): ParsedQueryFacets {
@@ -84,7 +90,10 @@ object QueryParser {
         val categoryHints = extractCategoryHints(normalized)
         val lexicalTerms = extractLexicalTerms(normalized, exactIds, amount)
         val ftsQuery = buildFtsQuery(lexicalTerms, exactIds)
-        val visualHint = lexicalTerms.any { it in visualColorWords }
+        val visualAttributes = lexicalTerms
+            .filter { it in visualColorWords || it in visualSceneWords }
+            .toSet()
+        val visualHint = visualAttributes.isNotEmpty()
 
         return ParsedQueryFacets(
             rawQuery = rawQuery,
@@ -96,6 +105,7 @@ object QueryParser {
             temporalConstraint = temporal,
             categoryHints = categoryHints,
             isVisualAppearanceHint = visualHint,
+            visualAttributeTerms = visualAttributes,
         )
     }
 

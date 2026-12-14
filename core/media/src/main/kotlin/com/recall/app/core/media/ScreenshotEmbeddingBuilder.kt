@@ -1,13 +1,17 @@
 package com.recall.app.core.media
 
+import android.graphics.Bitmap
 import com.recall.app.core.ai.TextChunker
 import com.recall.app.core.ai.TextEmbedder
+import com.recall.app.core.ai.VisionEmbeddingProvider
 import com.recall.app.core.common.RecallLogger
 import com.recall.app.core.database.VectorBlobCodec
 import com.recall.app.core.database.entity.EmbeddingEntity
 import com.recall.app.core.database.entity.OcrBlockEntity
 import com.recall.app.core.database.entity.OcrDocumentEntity
 import com.recall.app.core.model.AppResult
+import com.recall.app.core.model.BlockRegionRole
+import com.recall.app.core.model.DocumentLayoutType
 import com.recall.app.core.model.MemoryVectorChunk
 import com.recall.app.core.model.ModelProvenance
 import com.recall.app.core.model.NormalizedRect
@@ -21,10 +25,22 @@ import javax.inject.Singleton
  * Shared generator translating [OcrDocument] chunks into L2-normalized Int8 Room [EmbeddingEntity] rows.
  */
 @Singleton
-class ScreenshotEmbeddingBuilder @Inject constructor(
+class ScreenshotEmbeddingBuilder(
+    private val visionEmbeddingProvider: VisionEmbeddingProvider?,
     private val textEmbedder: TextEmbedder,
     private val logger: RecallLogger,
 ) {
+    @Inject
+    constructor(
+        textEmbedder: TextEmbedder,
+        logger: RecallLogger,
+        visionEmbeddingProvider: VisionEmbeddingProvider,
+    ) : this(visionEmbeddingProvider, textEmbedder, logger)
+
+    constructor(
+        textEmbedder: TextEmbedder,
+        logger: RecallLogger,
+    ) : this(null, textEmbedder, logger)
     data class EmbeddingBuildResult(
         val entities: List<EmbeddingEntity>,
         val appliedModelVersion: Int,
@@ -40,6 +56,37 @@ class ScreenshotEmbeddingBuilder @Inject constructor(
             modelVersion = textEmbedder.modelVersion,
             dimension = textEmbedder.dimension,
         )
+
+    val activeVisionProvenance: ModelProvenance?
+        get() = visionEmbeddingProvider?.activeProvenance()
+
+    suspend fun buildVisionVector(
+        screenshotId: String,
+        bitmap: Bitmap,
+    ): Pair<ModelProvenance, List<MemoryVectorChunk>>? {
+        val provider = visionEmbeddingProvider ?: return null
+        val provenance = provider.activeProvenance() ?: return null
+        return when (val emb = provider.embedImage(bitmap)) {
+            is AppResult.Success -> {
+                val normalized = VectorBlobCodec.l2Normalize(emb.value)
+                val quantized = VectorBlobCodec.quantizeInt8(normalized)
+                if (quantized.bytes.isEmpty()) return null
+                provenance to listOf(
+                    MemoryVectorChunk(
+                        memoryId = screenshotId,
+                        chunkIndex = VISION_SEMANTIC_CHUNK_INDEX,
+                        blockId = null,
+                        quantized = quantized.bytes,
+                        scale = quantized.scale,
+                    ),
+                )
+            }
+            is AppResult.Failure -> {
+                logger.w(TAG, "Optional vision embedding failed for $screenshotId (${emb.error::class.simpleName})")
+                null
+            }
+        }
+    }
 
     fun toMemoryVectorChunks(screenshotId: String, entities: List<EmbeddingEntity>): List<MemoryVectorChunk> =
         entities.map { entity ->
@@ -118,6 +165,7 @@ class ScreenshotEmbeddingBuilder @Inject constructor(
             .toSet()
         val domainBlocks = blocks.map { block ->
             val script = runCatching { OcrScript.valueOf(block.script) }.getOrDefault(OcrScript.LATIN)
+            val role = runCatching { BlockRegionRole.valueOf(block.regionRole) }.getOrDefault(BlockRegionRole.UNKNOWN)
             val left = block.leftNorm.coerceIn(0f, 1f)
             val top = block.topNorm.coerceIn(0f, 1f)
             val right = block.rightNorm.coerceIn(left, 1f)
@@ -129,8 +177,13 @@ class ScreenshotEmbeddingBuilder @Inject constructor(
                 text = block.text,
                 bounds = NormalizedRect(left = left, top = top, right = right, bottom = bottom),
                 script = script,
+                pageNumber = block.pageNumber,
+                readingOrder = block.readingOrder,
+                regionRole = role,
             )
         }
+        val layoutType = runCatching { DocumentLayoutType.valueOf(doc.layoutType) }
+            .getOrDefault(DocumentLayoutType.UNKNOWN)
         return OcrDocument(
             screenshotId = doc.screenshotId,
             rawText = doc.rawText,
@@ -139,12 +192,14 @@ class ScreenshotEmbeddingBuilder @Inject constructor(
             blocks = domainBlocks,
             engineVersion = doc.ocrEngineVersion,
             processedAtMs = doc.processedAtMs,
+            layoutType = layoutType,
         )
     }
 
     companion object {
         const val QUANTIZATION_INT8_L2 = "INT8_L2"
         private const val VISUAL_CHUNK_INDEX = -2
+        private const val VISION_SEMANTIC_CHUNK_INDEX = -3
         private const val TAG = "ScreenshotEmbedBuild"
     }
 }

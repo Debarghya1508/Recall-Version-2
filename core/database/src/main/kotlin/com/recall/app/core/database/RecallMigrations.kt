@@ -86,4 +86,24 @@ object RecallMigrations {
             )
         }
     }
+
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE `ocr_documents` ADD COLUMN `layout_type` TEXT NOT NULL DEFAULT 'UNKNOWN'",
+            )
+            db.execSQL(
+                "ALTER TABLE `ocr_blocks` ADD COLUMN `page_number` INTEGER NOT NULL DEFAULT 1",
+            )
+            db.execSQL(
+                "ALTER TABLE `ocr_blocks` ADD COLUMN `reading_order` INTEGER NOT NULL DEFAULT 0",
+            )
+            db.execSQL(
+                "ALTER TABLE `ocr_blocks` ADD COLUMN `region_role` TEXT NOT NULL DEFAULT 'UNKNOWN'",
+            )
+            db.execSQL(
+                "UPDATE `ocr_blocks` SET `reading_order` = `block_index`",
+            )
+        }
+    }
 }

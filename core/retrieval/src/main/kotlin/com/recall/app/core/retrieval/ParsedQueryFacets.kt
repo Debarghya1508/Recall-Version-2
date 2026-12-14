@@ -35,4 +35,5 @@ data class ParsedQueryFacets(
     val temporalConstraint: TemporalConstraint? = null,
     val categoryHints: Set<SmartCategory> = emptySet(),
     val isVisualAppearanceHint: Boolean = false,
+    val visualAttributeTerms: Set<String> = emptySet(),
 )

@@ -127,7 +127,11 @@ class ScreenshotDaoTest {
         v1Helper.close()
 
         val upgraded = Room.databaseBuilder(context, RecallDatabase::class.java, dbName)
-            .addMigrations(RecallMigrations.MIGRATION_1_2, RecallMigrations.MIGRATION_2_3)
+            .addMigrations(
+                RecallMigrations.MIGRATION_1_2,
+                RecallMigrations.MIGRATION_2_3,
+                RecallMigrations.MIGRATION_3_4,
+            )
             .allowMainThreadQueries()
             .build()
         try {
@@ -187,7 +191,7 @@ class ScreenshotDaoTest {
         v2Helper.close()
 
         val upgraded = Room.databaseBuilder(context, RecallDatabase::class.java, dbName)
-            .addMigrations(RecallMigrations.MIGRATION_2_3)
+            .addMigrations(RecallMigrations.MIGRATION_2_3, RecallMigrations.MIGRATION_3_4)
             .allowMainThreadQueries()
             .build()
         try {
@@ -202,6 +206,62 @@ class ScreenshotDaoTest {
 
             val hits = upgraded.searchDao().searchFtsIds("P991", includeSensitive = false, limit = 10)
             assertTrue("Expected migrated FTS4 to find P991", "v2-idx" in hits)
+        } finally {
+            upgraded.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun migration3To4PreservesV3RowsAndBackfillsDocumentLayoutColumns() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "recall_mig_v3_to_v4.db"
+        context.deleteDatabase(dbName)
+
+        val v3Helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(
+                    object : SupportSQLiteOpenHelper.Callback(3) {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            createV1MinimalSchema(db)
+                            RecallMigrations.MIGRATION_1_2.migrate(db)
+                            RecallMigrations.MIGRATION_2_3.migrate(db)
+                        }
+
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                    },
+                )
+                .build(),
+        )
+        v3Helper.writableDatabase.use { v3Db ->
+            v3Db.execSQL(
+                "INSERT INTO screenshots VALUES ('v3-doc', 'v3-sha-doc', 'DEMO', NULL, '/tmp/d.png', NULL, " +
+                    "'AVAILABLE', 'INDEXED', NULL, 1080, 1440, 2048, 1000, NULL, 1000, NULL, NULL, 0, 0, 1, 1, 1, " +
+                    "'receipt', 'white', NULL, 0, NULL, 'SCREENSHOT', 'GRAPH_UPDATED', 'op-1', 0, 1000)",
+            )
+            v3Db.execSQL(
+                "INSERT INTO ocr_documents VALUES ('v3-doc', 'Receipt INV-77', 'Receipt INV-77', 'LATIN', 2, 1, 1000)",
+            )
+            v3Db.execSQL(
+                "INSERT INTO ocr_blocks VALUES ('v3-b5', 'v3-doc', 5, 'INV-77', 0.1, 0.1, 0.8, 0.2, 'LATIN', NULL)",
+            )
+        }
+        v3Helper.close()
+
+        val upgraded = Room.databaseBuilder(context, RecallDatabase::class.java, dbName)
+            .addMigrations(RecallMigrations.MIGRATION_3_4)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val doc = upgraded.screenshotDao().findOcrDocument("v3-doc")
+            val blocks = upgraded.screenshotDao().findOcrBlocks("v3-doc")
+            assertNotNull(doc)
+            assertEquals("UNKNOWN", doc?.layoutType)
+            assertEquals(1, blocks.size)
+            assertEquals(1, blocks.first().pageNumber)
+            assertEquals(5, blocks.first().readingOrder)
+            assertEquals("UNKNOWN", blocks.first().regionRole)
         } finally {
             upgraded.close()
             context.deleteDatabase(dbName)

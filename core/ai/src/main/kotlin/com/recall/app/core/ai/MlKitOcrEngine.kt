@@ -168,4 +168,8 @@ abstract class AiModule {
     @Binds
     @Singleton
     abstract fun bindVisualAnalyzer(impl: MlKitVisionAnalyzer): VisualAnalyzer
+
+    @Binds
+    @Singleton
+    abstract fun bindVisionEmbeddingProvider(impl: LiteRtClipDualEncoder): VisionEmbeddingProvider
 }

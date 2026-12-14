@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.recall.app.core.ai.DocumentLayoutAnalyzer
 import com.recall.app.core.ai.OcrEngine
 import com.recall.app.core.ai.PerceptualHasher
 import com.recall.app.core.ai.VisualAnalysisResult
@@ -21,6 +22,8 @@ import com.recall.app.core.model.AppResult
 import com.recall.app.core.model.IndexingStatus
 import com.recall.app.core.model.IngestionStage
 import com.recall.app.core.model.MediaStatus
+import com.recall.app.core.model.MemoryVectorChunk
+import com.recall.app.core.model.ModelProvenance
 import com.recall.app.core.model.OcrDocument
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -71,6 +74,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
 
         var hashes: Pair<Long, Long>? = null
         var visual = VisualAnalysisResult()
+        var visionPayload: Pair<ModelProvenance, List<MemoryVectorChunk>>? = null
         val ocrResult = indexingSemaphore.withPermit {
             val bitmap = decodeSafely(row) ?: return@withPermit null
             try {
@@ -80,6 +84,8 @@ class IndexScreenshotWorker @AssistedInject constructor(
                 }.getOrNull()
                 visual = runCatching { visualAnalyzer.analyze(bitmap, screenshotId) }
                     .getOrElse { VisualAnalysisResult() }
+                visionPayload = runCatching { postOcrCoordinator.buildOptionalVisionVectors(screenshotId, bitmap) }
+                    .getOrNull()
                 ocrEngine.recognize(bitmap, screenshotId)
             } finally {
                 bitmap.recycle()
@@ -103,7 +109,8 @@ class IndexScreenshotWorker @AssistedInject constructor(
             }
             is AppResult.Success -> {
                 stageTracker.recordStage(screenshotId, IngestionStage.OCR_DONE, operationId)
-                persistOcrSuccess(row, ocrResult.value, hashes, visual, operationId)
+                val layoutDoc = DocumentLayoutAnalyzer.analyze(ocrResult.value).document
+                persistOcrSuccess(row, layoutDoc, hashes, visual, operationId, visionPayload)
                 Result.success()
             }
         }
@@ -146,6 +153,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
         hashes: Pair<Long, Long>?,
         visual: VisualAnalysisResult,
         operationId: String,
+        visionPayload: Pair<ModelProvenance, List<MemoryVectorChunk>>?,
     ) {
         val docEntity = OcrDocumentEntity(
             screenshotId = row.id,
@@ -155,6 +163,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
             wordCount = doc.normalizedText.split(Regex("""\s+""")).count { it.isNotBlank() },
             ocrEngineVersion = doc.engineVersion,
             processedAtMs = doc.processedAtMs,
+            layoutType = doc.layoutType.name,
         )
         val blockEntities = doc.blocks.map { block ->
             OcrBlockEntity(
@@ -168,6 +177,9 @@ class IndexScreenshotWorker @AssistedInject constructor(
                 bottomNorm = block.bounds.bottom,
                 script = block.script.name,
                 linesJson = null,
+                pageNumber = block.pageNumber,
+                readingOrder = block.readingOrder,
+                regionRole = block.regionRole.name,
             )
         }
         val ftsEntity = ScreenshotFtsEntity(
@@ -217,7 +229,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
             entities = entityArtifacts.rows,
             categories = classification.crossRefsToInsert,
         )
-        postOcrCoordinator.publishVectorsAndFollowUp(row.id, doc, stage)
+        postOcrCoordinator.publishVectorsAndFollowUp(row.id, doc, stage, visionPayload)
     }
 
     companion object {

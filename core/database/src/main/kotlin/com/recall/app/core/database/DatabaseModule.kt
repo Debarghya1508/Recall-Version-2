@@ -31,7 +31,11 @@ object DatabaseModule {
             "recall.db",
         )
         // Never use fallbackToDestructiveMigration(); explicit Migrations required per DATABASE_SCHEMA.md.
-        .addMigrations(RecallMigrations.MIGRATION_1_2, RecallMigrations.MIGRATION_2_3)
+        .addMigrations(
+            RecallMigrations.MIGRATION_1_2,
+            RecallMigrations.MIGRATION_2_3,
+            RecallMigrations.MIGRATION_3_4,
+        )
         .addCallback(
             object : RoomDatabase.Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {

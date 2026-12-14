@@ -98,8 +98,42 @@ object VisualSimilarityScorer {
     private fun perceptualSim(a: Long?, b: Long?): Double {
         if (a == null || b == null) return 0.0
         val dist = PerceptualHashMath.hammingDistance(a, b)
-        return (1.0 - (dist / 64.0)).coerceIn(0.0, 1.0)
+        return (1.0 - dist / 64.0).coerceIn(0.0, 1.0)
     }
+
+    /**
+     * Scores whether two memories likely represent adjacent or related pages of the same document
+     * using identical layout class, token overlap in header/title text, capture-time proximity,
+     * and explicit page markers (e.g., `Page 1`, `2/4`).
+     */
+    fun scoreDocumentPageContinuity(
+        layoutA: String,
+        textA: String,
+        capturedAtA: Long,
+        layoutB: String,
+        textB: String,
+        capturedAtB: Long,
+    ): Double {
+        if (layoutA != layoutB || layoutA == "UNKNOWN") return 0.0
+        val tokensA = headerSignatureTokens(textA)
+        val tokensB = headerSignatureTokens(textB)
+        if (tokensA.isEmpty() || tokensB.isEmpty()) return 0.0
+        val titleJaccard = jaccard(tokensA, tokensB)
+        val timeDeltaMs = kotlin.math.abs(capturedAtA - capturedAtB)
+        val timeBonus = if (timeDeltaMs <= 15L * 60L * 1000L) 0.25 else 0.0
+        val hasPageCue = PAGE_MARKER_REGEX.containsMatchIn(textA) || PAGE_MARKER_REGEX.containsMatchIn(textB)
+        val pageBonus = if (hasPageCue) 0.15 else 0.0
+        return (0.60 * titleJaccard + timeBonus + pageBonus).coerceIn(0.0, 1.0)
+    }
+
+    private fun headerSignatureTokens(text: String): Set<String> = text
+        .lineSequence()
+        .take(3)
+        .flatMap { it.lowercase(Locale.ROOT).split(Regex("""[^\p{L}\p{N}]+""")).asSequence() }
+        .filter { it.length >= 4 }
+        .toSet()
+
+    private val PAGE_MARKER_REGEX = Regex("""\bpage\s*\d+|\b\d+\s*/\s*\d+\b""", RegexOption.IGNORE_CASE)
 
     private fun jaccard(a: Set<String>, b: Set<String>): Double {
         if (a.isEmpty() || b.isEmpty()) return 0.0
