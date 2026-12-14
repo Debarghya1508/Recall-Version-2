@@ -8,6 +8,8 @@ import com.recall.app.core.database.entity.EmbeddingEntity
 import com.recall.app.core.database.entity.OcrBlockEntity
 import com.recall.app.core.database.entity.OcrDocumentEntity
 import com.recall.app.core.model.AppResult
+import com.recall.app.core.model.MemoryVectorChunk
+import com.recall.app.core.model.ModelProvenance
 import com.recall.app.core.model.NormalizedRect
 import com.recall.app.core.model.OcrBlock
 import com.recall.app.core.model.OcrDocument
@@ -31,6 +33,24 @@ class ScreenshotEmbeddingBuilder @Inject constructor(
 
     val targetModelVersion: Int
         get() = textEmbedder.modelVersion
+
+    val activeProvenance: ModelProvenance
+        get() = ModelProvenance(
+            modelId = textEmbedder.modelId,
+            modelVersion = textEmbedder.modelVersion,
+            dimension = textEmbedder.dimension,
+        )
+
+    fun toMemoryVectorChunks(screenshotId: String, entities: List<EmbeddingEntity>): List<MemoryVectorChunk> =
+        entities.map { entity ->
+            MemoryVectorChunk(
+                memoryId = screenshotId,
+                chunkIndex = entity.chunkIndex,
+                blockId = entity.blockId,
+                quantized = entity.vectorBlob,
+                scale = entity.scale,
+            )
+        }
 
     suspend fun buildEmbeddings(
         screenshotId: String,

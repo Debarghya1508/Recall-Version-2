@@ -1,6 +1,6 @@
 # Project Progress Log — Recall
 
-> **Current Phase:** Phase 15 Baseline Audit Complete -> Entering Phase 16 Persistent Memory Core (`feat/recall-2.0`, base `6218834`)  
+> **Current Phase:** Phase 16 Complete -> Entering Phase 17 Recall Vision: True Multimodal Intelligence (`feat/recall-2.0`, base `6218834`)  
 > **Last Updated:** 2026-12-15  
 > **Workspace:** `c:\Users\rikde\Desktop\recall v2`  
 > **GitHub Remote:** `https://github.com/Debarghya1508/Recall-Version-2`
@@ -27,7 +27,25 @@
 | **Phase 13** | Comprehensive Testing & Independent Code Audit | **Completed** | [AUDIT_REPORT.md](AUDIT_REPORT.md); `91/91` JVM & Robolectric tests across 41 suites, `ktlintCheck` + `detekt` + `lintDebug` + `compileReleaseKotlin` green; TalkBack `CustomActions`, `48.dp` touch target, Screen 17 licenses & R8 ProGuard keep rules fixed |
 | **Phase 14** | Release Engineering & Play Store Preparation | **Completed** | Release R8 `.aab` (`52.98 MB` / `~30.48 MB` `arm64-v8a` payload), all 8 64-bit `.so` ELF `PT_LOAD 0x4000` aligned, Play signing config, [PRIVACY_POLICY.md](PRIVACY_POLICY.md), [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) + Screen 17 offline notices, [PLAY_STORE.md](PLAY_STORE.md) submission packet |
 | **Phase 15** | Recall 2.0 Baseline Audit & Planning | **Completed** | Audited commit `6218834` (`112/112` unit tests across `47` suites, `82.53 MB` `.aab`); authored [RECALL_2_BASELINE_AUDIT.md](RECALL_2_BASELINE_AUDIT.md), [RECALL_2_MASTER_PLAN.md](RECALL_2_MASTER_PLAN.md), [RECALL_2_ARCHITECTURE.md](RECALL_2_ARCHITECTURE.md), [RECALL_2_RISK_REGISTER.md](RECALL_2_RISK_REGISTER.md), [RECALL_2_ACCEPTANCE_CRITERIA.md](RECALL_2_ACCEPTANCE_CRITERIA.md) |
-| **Phase 16** | Recall Core: Persistent Memory Infrastructure | **In Progress** | Unified `MemoryItem` abstraction, persistent versioned vector index, 9-stage durable pipeline, `LiteRtTextEmbedder` mutex, deferred startup |
+| **Phase 16** | Recall Core: Persistent Memory Infrastructure | **Completed** | Unified `MemoryItem` + Room `MIGRATION_2_3`, checksummed versioned binary `PersistentQuantizedVectorEngine` + `VectorIndexUpdater`, `LiteRtTextEmbedder` mutex, 9-stage durable pipeline + pause/resume/thermal/debounce, `124` unit tests (`60` suites) + `9/9` physical `CPH2737` androidTests; [QUALIFICATION_PERSISTENT_INDEX.md](QUALIFICATION_PERSISTENT_INDEX.md) |
+| **Phase 17** | Recall Vision: True Multimodal Intelligence | **Next** | Benchmark commercially licensed CLIP-family encoders, visual semantic index space & layout-aware PDF chunking |
+
+---
+
+## 1A. Recall 2.0 Phase 16 Verification Results (`ADR-031`, Observed)
+
+- **Architectural & Core Upgrades Implemented:**
+  - **Unified Memory Model (`:core:model`):** [UnifiedMemoryModels.kt](../core/model/src/main/kotlin/com/recall/app/core/model/UnifiedMemoryModels.kt) (`MemoryType`, 9-stage `IngestionStage`, `MemoryPermissionState`, `ModelProvenance`, `MemoryItem`, `VectorIndexUpdater`).
+  - **Non-Destructive Room `v3` (`:core:database`):** Additive `MIGRATION_2_3` (`memory_type`, `pipeline_stage`, `operation_id`, `retry_count`, `stage_updated_at_ms`), exported schemas `1.json`/`2.json`/`3.json`, `VaultAndBatchDao` pipeline stage & stale-claim recovery queries.
+  - **Persistent Versioned Vector Index (`:core:retrieval`):** `VectorIndexEngine` + [PersistentQuantizedVectorEngine.kt](../core/retrieval/src/main/kotlin/com/recall/app/core/retrieval/PersistentQuantizedVectorEngine.kt) (`CRC32` generation binaries, delta log, persisted tombstones, atomic `CURRENT`/`PREVIOUS` pointer swaps, rollback, model-space isolation, Room oracle rebuild) + [HnswVectorEvaluator.kt](../core/retrieval/src/main/kotlin/com/recall/app/core/retrieval/HnswVectorEvaluator.kt) + [RetrievalVectorIndexUpdater.kt](../core/retrieval/src/main/kotlin/com/recall/app/core/retrieval/RetrievalVectorIndexUpdater.kt).
+  - **Thread-Safe Embedder & Durable Ingestion (`:core:ai`, `:core:media`, `:core:datastore`, `:app`):** `LiteRtTextEmbedder` `inferenceMutex` + reusable direct buffers; `IngestionStageTracker` (pause/resume, `THERMAL_STATUS_SEVERE` throttling, stale claim recovery); `PostOcrPipelineCoordinator` (`2,500 ms` coalesced graph recompute + `VectorIndexUpdater` publication); `RecallApplication` post-first-frame sweep deferral (`2,200 ms`).
+- **Automated Verification (`.\gradlew.bat ktlintCheck detekt :core:model:test testDebugUnitTest :app:bundleRelease lintDebug --no-daemon` -> `BUILD SUCCESSFUL`, 2031 tasks):**
+  - **`124` unit & Robolectric tests across `60` suites (`0` failures, `0` skipped, `0` errors)** — including `VectorIndexEngineTest` (`3/3`: persistence/compaction/rollback, model isolation + concurrent writes, 1,000-vector comparison: `exactBuildMs = 23.46 ms`, `hnswBuildMs = 1274.76 ms`, `hnswRecallAt10 = 0.985`) & `PostOcrPipelineCoordinatorTest`.
+  - **Physical `OPPO CPH2737` (`arm64-v8a`, Android 16) Instrumentation Gate (`9/9` passed, `0` failures, `0` skipped):**
+    - `:core:database:connectedDebugAndroidTest`: `6/6` passed (incl. `MIGRATION_1_2` + `MIGRATION_2_3`, standalone `MIGRATION_2_3`, stale claim recovery, 3,000-row `CursorWindow` test).
+    - `:core:ai:connectedDebugAndroidTest`: `2/2` passed (semantic ordering + 8-way concurrent `LiteRtTextEmbedder` stress test).
+    - `:core:retrieval:connectedDebugAndroidTest`: `1/1` passed (`HybridSearchBenchmarkTest`).
+  - **Release Bundle & Manifest Audit:** `app-release.aab` = `86,577,670` bytes (`82.57 MB`); merged release `AndroidManifest.xml` verified **0** network (`INTERNET` / `ACCESS_NETWORK_STATE`) or exact-alarm permissions.
 
 ---
 

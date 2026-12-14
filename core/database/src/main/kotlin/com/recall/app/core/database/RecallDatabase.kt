@@ -45,7 +45,7 @@ import com.recall.app.core.database.entity.SearchHistoryEntity
         DuplicateGroupMemberCrossRef::class,
         SearchHistoryEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class RecallDatabase : RoomDatabase() {

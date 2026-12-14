@@ -19,6 +19,7 @@ import com.recall.app.core.model.AppError
 import com.recall.app.core.model.AppResult
 import com.recall.app.core.model.ImportBatchSummary
 import com.recall.app.core.model.IndexingStatus
+import com.recall.app.core.model.IngestionStage
 import com.recall.app.core.model.MediaStatus
 import com.recall.app.core.model.ScreenshotSourceType
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -41,6 +42,7 @@ class MediaIngestionCoordinatorImpl @Inject constructor(
     private val bitmapDecoder: SafeBitmapDecoder,
     private val demoSeeder: DemoDatasetSeeder,
     private val embeddingBuilder: ScreenshotEmbeddingBuilder,
+    private val stageTracker: IngestionStageTracker,
     private val timeProvider: TimeProvider,
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
@@ -89,13 +91,41 @@ class MediaIngestionCoordinatorImpl @Inject constructor(
 
     override suspend fun recoverInterruptedJobs(): AppResult<Int> = withContext(ioDispatcher) {
         runCatching {
+            stageTracker.recoverStaleClaims()
             screenshotDao.resetInterruptedJobs()
+            if (stageTracker.isIndexingPaused()) {
+                return@runCatching AppResult.Success(0)
+            }
             val pendingIds = screenshotDao.getRetryableIds()
             pendingIds.forEach(::enqueueWorker)
             AppResult.Success(pendingIds.size)
         }.getOrElse { error ->
             logger.e(TAG, "Failed recovering interrupted indexing jobs", error)
             AppResult.Failure(AppError.StorageIo("Failed recovering indexing jobs"))
+        }
+    }
+
+    override suspend fun pauseIndexing(): AppResult<Unit> = withContext(ioDispatcher) {
+        runCatching {
+            stageTracker.setIndexingPaused(true)
+            workManager.cancelAllWorkByTag(IndexScreenshotWorker.WORK_TAG_INDEXING)
+            AppResult.Success(Unit)
+        }.getOrElse { error ->
+            logger.e(TAG, "Failed pausing indexing", error)
+            AppResult.Failure(AppError.StorageIo("Failed pausing indexing"))
+        }
+    }
+
+    override suspend fun resumeIndexing(): AppResult<Int> = withContext(ioDispatcher) {
+        runCatching {
+            stageTracker.setIndexingPaused(false)
+            return@runCatching when (val res = recoverInterruptedJobs()) {
+                is AppResult.Success -> res
+                is AppResult.Failure -> res
+            }
+        }.getOrElse { error ->
+            logger.e(TAG, "Failed resuming indexing", error)
+            AppResult.Failure(AppError.StorageIo("Failed resuming indexing"))
         }
     }
 
@@ -159,7 +189,29 @@ class MediaIngestionCoordinatorImpl @Inject constructor(
         }
 
         val id = UUID.randomUUID().toString()
-        val thumbPath = runCatching {
+        val thumbPath = generateThumbnailPath(privatePath, sourceUriForRead, id)
+        val sizeBytes = stagedPrivateFile?.length() ?: queryContentSize(uri)
+        val paused = stageTracker.isIndexingPaused()
+        val entity = buildQueuedScreenshotEntity(
+            id = id,
+            sha256 = sha256,
+            source = source,
+            privatePath = privatePath,
+            thumbPath = thumbPath,
+            metadata = metadata,
+            sizeBytes = sizeBytes,
+        )
+        withContext(NonCancellable) {
+            screenshotDao.upsertScreenshot(entity)
+            if (!paused) {
+                enqueueWorker(id)
+            }
+        }
+        return StageOutcome.ENQUEUED
+    }
+
+    private suspend fun generateThumbnailPath(privatePath: String?, sourceUriForRead: String?, id: String): String? =
+        runCatching {
             val bmp = bitmapDecoder.decodeBoundedBitmap(
                 privatePath = privatePath,
                 sourceUri = sourceUriForRead,
@@ -172,21 +224,23 @@ class MediaIngestionCoordinatorImpl @Inject constructor(
             }
         }.getOrNull()
 
-        val sizeBytes = stagedPrivateFile?.length() ?: queryContentSize(uri)
+    private fun buildQueuedScreenshotEntity(
+        id: String,
+        sha256: String,
+        source: ImportedSource,
+        privatePath: String?,
+        thumbPath: String?,
+        metadata: SafeBitmapDecoder.ImageMetadata,
+        sizeBytes: Long,
+    ): ScreenshotEntity {
         val now = timeProvider.nowEpochMs()
-
-        val entity = ScreenshotEntity(
+        val keepUri = source.sourceType == ScreenshotSourceType.PHOTO_PICKER ||
+            source.sourceType == ScreenshotSourceType.MEDIASTORE
+        return ScreenshotEntity(
             id = id,
             sha256 = sha256,
             sourceType = source.sourceType.name,
-            sourceUri = if (
-                source.sourceType == ScreenshotSourceType.PHOTO_PICKER ||
-                source.sourceType == ScreenshotSourceType.MEDIASTORE
-            ) {
-                source.uriString
-            } else {
-                null
-            },
+            sourceUri = if (keepUri) source.uriString else null,
             privateMediaPath = privatePath,
             thumbnailPath = thumbPath,
             mediaStatus = MediaStatus.AVAILABLE.name,
@@ -201,12 +255,10 @@ class MediaIngestionCoordinatorImpl @Inject constructor(
             dhash = null,
             phash = null,
             isDemo = source.sourceType == ScreenshotSourceType.DEMO,
+            pipelineStage = IngestionStage.DISCOVERED.name,
+            operationId = UUID.randomUUID().toString(),
+            stageUpdatedAtMs = now,
         )
-        withContext(NonCancellable) {
-            screenshotDao.upsertScreenshot(entity)
-            enqueueWorker(id)
-        }
-        return StageOutcome.ENQUEUED
     }
 
     private fun stageToPrivateIfNeeded(uri: Uri, sourceType: ScreenshotSourceType): File? {

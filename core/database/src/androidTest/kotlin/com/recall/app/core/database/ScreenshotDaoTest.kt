@@ -127,7 +127,7 @@ class ScreenshotDaoTest {
         v1Helper.close()
 
         val upgraded = Room.databaseBuilder(context, RecallDatabase::class.java, dbName)
-            .addMigrations(RecallMigrations.MIGRATION_1_2)
+            .addMigrations(RecallMigrations.MIGRATION_1_2, RecallMigrations.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
         try {
@@ -143,6 +143,92 @@ class ScreenshotDaoTest {
             upgraded.close()
             context.deleteDatabase(dbName)
         }
+    }
+
+    @Test
+    fun migration2To3PreservesV14DataAndBackfillsPipelineStage() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "recall_mig_v2_to_v3.db"
+        context.deleteDatabase(dbName)
+
+        val v2Helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(
+                    object : SupportSQLiteOpenHelper.Callback(2) {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            createV1MinimalSchema(db)
+                            RecallMigrations.MIGRATION_1_2.migrate(db)
+                        }
+
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                    },
+                )
+                .build(),
+        )
+        v2Helper.writableDatabase.use { v2Db ->
+            v2Db.execSQL(
+                "INSERT INTO screenshots VALUES ('v2-idx', 'v2-sha-idx', 'DEMO', NULL, '/tmp/idx.png', NULL, " +
+                    "'AVAILABLE', 'INDEXED', NULL, 1080, 1440, 2048, 1000, NULL, 1000, NULL, NULL, 0, 0, 1, 1, 1, " +
+                    "'receipt', 'white,indigo', NULL, 0, NULL)",
+            )
+            v2Db.execSQL(
+                "INSERT INTO screenshots VALUES ('v2-q', 'v2-sha-q', 'PHOTO_PICKER', NULL, '/tmp/q.png', NULL, " +
+                    "'AVAILABLE', 'QUEUED', NULL, 1080, 1440, 1024, 2000, NULL, 2000, NULL, NULL, 0, 0, 0, 0, 0, " +
+                    "'', '', NULL, 0, NULL)",
+            )
+            v2Db.execSQL(
+                "INSERT INTO ocr_documents VALUES ('v2-idx', 'Ticket PNR P991', 'Ticket PNR P991', 'LATIN', 3, 1, 1000)",
+            )
+            v2Db.execSQL(
+                "INSERT INTO screenshot_fts VALUES ('v2-idx', 'Ticket PNR P991', 'P991', 'Travel', 'receipt white indigo')",
+            )
+        }
+        v2Helper.close()
+
+        val upgraded = Room.databaseBuilder(context, RecallDatabase::class.java, dbName)
+            .addMigrations(RecallMigrations.MIGRATION_2_3)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val idxRow = upgraded.screenshotDao().findById("v2-idx")
+            val qRow = upgraded.screenshotDao().findById("v2-q")
+            assertNotNull(idxRow)
+            assertNotNull(qRow)
+            assertEquals("SCREENSHOT", idxRow?.memoryType)
+            assertEquals("GRAPH_UPDATED", idxRow?.pipelineStage)
+            assertEquals("DISCOVERED", qRow?.pipelineStage)
+            assertEquals(0, idxRow?.retryCount)
+
+            val hits = upgraded.searchDao().searchFtsIds("P991", includeSensitive = false, limit = 10)
+            assertTrue("Expected migrated FTS4 to find P991", "v2-idx" in hits)
+        } finally {
+            upgraded.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun recoverStalePipelineClaimsResetsOnlyExpiredProcessingRows() = runBlocking {
+        val dao = db.screenshotDao()
+        val vaultDao = db.vaultAndBatchDao()
+        dao.upsertScreenshot(
+            sampleEntity(id = "stale-1", sha = "sha-stale-1", sensitive = false, status = "PROCESSING")
+                .copy(pipelineStage = "DECODED", stageUpdatedAtMs = 1_000L),
+        )
+        dao.upsertScreenshot(
+            sampleEntity(id = "fresh-1", sha = "sha-fresh-1", sensitive = false, status = "PROCESSING")
+                .copy(pipelineStage = "OCR_DONE", stageUpdatedAtMs = 95_000L),
+        )
+
+        val recovered = vaultDao.recoverStalePipelineClaims(staleBeforeMs = 50_000L, nowMs = 100_000L)
+        assertEquals(1, recovered)
+        val staleAfter = dao.findById("stale-1")
+        val freshAfter = dao.findById("fresh-1")
+        assertEquals("QUEUED", staleAfter?.indexingStatus)
+        assertEquals("DISCOVERED", staleAfter?.pipelineStage)
+        assertEquals("PROCESSING", freshAfter?.indexingStatus)
+        assertEquals("OCR_DONE", freshAfter?.pipelineStage)
     }
 
     @Test

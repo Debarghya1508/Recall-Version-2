@@ -30,6 +30,7 @@ import com.recall.app.core.model.SearchResultItem
 import com.recall.app.core.model.SearchSortOrder
 import com.recall.app.core.model.SmartCategory
 import com.recall.app.core.model.SpendAnalyticsSummary
+import com.recall.app.core.model.VectorIndexUpdater
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -164,8 +165,17 @@ class SearchRepositoryImpl @Inject constructor(
     }
 
     private suspend fun ensureVectorIndexSynced() {
+        val expectedSpace = "${textEmbedder.modelId}_v${textEmbedder.modelVersion}_d${textEmbedder.dimension}_l2_unit"
+        if (!vectorIndex.isWarmedUp() || vectorIndex.activeSpaceKey() != expectedSpace) {
+            vectorIndex.warmup(
+                modelId = textEmbedder.modelId,
+                modelVersion = textEmbedder.modelVersion,
+                expectedDim = textEmbedder.dimension,
+            )
+            return
+        }
         val dbEmbedCount = searchDao.countIndexedEmbeddings()
-        if (!vectorIndex.isWarmedUp() || vectorIndex.entryCount() != dbEmbedCount) {
+        if (vectorIndex.entryCount() != dbEmbedCount) {
             vectorIndex.warmup(
                 modelId = textEmbedder.modelId,
                 modelVersion = textEmbedder.modelVersion,
@@ -577,4 +587,12 @@ abstract class RetrievalModule {
     @Binds
     @Singleton
     abstract fun bindDuplicateRepository(impl: DuplicateRepositoryImpl): DuplicateRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindVectorIndexEngine(impl: PersistentQuantizedVectorEngine): VectorIndexEngine
+
+    @Binds
+    @Singleton
+    abstract fun bindVectorIndexUpdater(impl: RetrievalVectorIndexUpdater): VectorIndexUpdater
 }

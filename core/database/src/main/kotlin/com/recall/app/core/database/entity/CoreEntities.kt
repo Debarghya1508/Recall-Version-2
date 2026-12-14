@@ -47,6 +47,11 @@ data class ScreenshotEntity(
     @ColumnInfo(name = "color_signature", typeAffinity = ColumnInfo.BLOB) val colorSignature: ByteArray? = null,
     @ColumnInfo(name = "is_vaulted", defaultValue = "0") val isVaulted: Boolean = false,
     @ColumnInfo(name = "vault_encrypted_path") val vaultEncryptedPath: String? = null,
+    @ColumnInfo(name = "memory_type", defaultValue = "SCREENSHOT") val memoryType: String = "SCREENSHOT",
+    @ColumnInfo(name = "pipeline_stage", defaultValue = "DISCOVERED") val pipelineStage: String = "DISCOVERED",
+    @ColumnInfo(name = "operation_id") val operationId: String? = null,
+    @ColumnInfo(name = "retry_count", defaultValue = "0") val retryCount: Int = 0,
+    @ColumnInfo(name = "stage_updated_at_ms", defaultValue = "0") val stageUpdatedAtMs: Long = 0L,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -68,7 +73,12 @@ data class ScreenshotEntity(
         val metaMatches = visualTags == o.visualTags &&
             dominantColors == o.dominantColors &&
             isVaulted == o.isVaulted &&
-            vaultEncryptedPath == o.vaultEncryptedPath
+            vaultEncryptedPath == o.vaultEncryptedPath &&
+            memoryType == o.memoryType &&
+            pipelineStage == o.pipelineStage &&
+            operationId == o.operationId &&
+            retryCount == o.retryCount &&
+            stageUpdatedAtMs == o.stageUpdatedAtMs
         val sigMatches = colorSignature?.let { cur -> o.colorSignature?.contentEquals(cur) ?: false }
             ?: (o.colorSignature == null)
         return metaMatches && sigMatches

@@ -20,6 +20,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @HiltAndroidApp
@@ -71,13 +72,20 @@ class RecallApplication :
     override fun onCreate() {
         super.onCreate()
         appScope.launch {
+            // Fast binary vector warmup runs immediately off main so search is ready, while heavy
+            // WorkManager recovery, backfill, and MediaStore sync sweeps yield past the first UI frame.
+            searchRepository.warmupVectorIndex()
+            delay(STARTUP_SWEEP_DELAY_MS)
             ingestionCoordinator.recoverInterruptedJobs()
             ingestionCoordinator.enqueueStaleEmbeddingReindex()
             ingestionCoordinator.enqueueUnclassifiedBackfill()
             ingestionCoordinator.enqueueEntityBackfill()
             mediaAutoSyncManager.ensureAutoSyncScheduled()
             mediaAutoSyncManager.syncNow()
-            searchRepository.warmupVectorIndex()
         }
+    }
+
+    private companion object {
+        const val STARTUP_SWEEP_DELAY_MS = 2_200L
     }
 }

@@ -978,4 +978,24 @@ interface VaultAndBatchDao {
         """,
     )
     fun observeIncompleteJobRows(limit: Int = 200): Flow<List<IncompleteJobRow>>
+
+    @Query(
+        "UPDATE screenshots SET pipeline_stage = :stage, operation_id = COALESCE(:operationId, operation_id), " +
+            "stage_updated_at_ms = :stageUpdatedAtMs WHERE id = :id",
+    )
+    suspend fun updatePipelineStage(id: String, stage: String, operationId: String?, stageUpdatedAtMs: Long)
+
+    @Query(
+        "UPDATE screenshots SET retry_count = retry_count + 1, stage_updated_at_ms = :stageUpdatedAtMs WHERE id = :id",
+    )
+    suspend fun incrementRetryCount(id: String, stageUpdatedAtMs: Long)
+
+    @Query(
+        """
+        UPDATE screenshots
+        SET indexing_status = 'QUEUED', pipeline_stage = 'DISCOVERED', stage_updated_at_ms = :nowMs
+        WHERE indexing_status = 'PROCESSING' AND stage_updated_at_ms > 0 AND stage_updated_at_ms < :staleBeforeMs
+        """,
+    )
+    suspend fun recoverStalePipelineClaims(staleBeforeMs: Long, nowMs: Long): Int
 }

@@ -19,6 +19,7 @@ import com.recall.app.core.database.entity.ScreenshotFtsEntity
 import com.recall.app.core.model.AppError
 import com.recall.app.core.model.AppResult
 import com.recall.app.core.model.IndexingStatus
+import com.recall.app.core.model.IngestionStage
 import com.recall.app.core.model.MediaStatus
 import com.recall.app.core.model.OcrDocument
 import dagger.assisted.Assisted
@@ -39,24 +40,41 @@ class IndexScreenshotWorker @AssistedInject constructor(
     private val perceptualHasher: PerceptualHasher,
     private val visualAnalyzer: VisualAnalyzer,
     private val postOcrCoordinator: PostOcrPipelineCoordinator,
+    private val stageTracker: IngestionStageTracker,
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = withContext(ioDispatcher) {
         val screenshotId = inputData.getString(KEY_SCREENSHOT_ID)
-            ?: return@withContext Result.failure()
+        val row = if (screenshotId != null) screenshotDao.findById(screenshotId) else null
+        when {
+            screenshotId == null -> Result.failure()
+            row == null -> Result.success()
+            stageTracker.isIndexingPaused() -> {
+                logger.d(TAG, "Indexing paused; deferring screenshot=$screenshotId")
+                Result.retry()
+            }
+            stageTracker.shouldThrottleForThermal() -> {
+                logger.w(TAG, "Thermal throttle active; yielding screenshot=$screenshotId")
+                Result.retry()
+            }
+            else -> runPipeline(row)
+        }
+    }
 
-        val row = screenshotDao.findById(screenshotId)
-            ?: return@withContext Result.success()
-
+    private suspend fun runPipeline(row: ScreenshotEntity): Result {
+        val screenshotId = row.id
+        val operationId = id.toString()
         screenshotDao.updateIndexingStatus(screenshotId, IndexingStatus.PROCESSING.name, null)
+        stageTracker.recordStage(screenshotId, IngestionStage.AUTHORIZED, operationId)
 
         var hashes: Pair<Long, Long>? = null
         var visual = VisualAnalysisResult()
         val ocrResult = indexingSemaphore.withPermit {
             val bitmap = decodeSafely(row) ?: return@withPermit null
             try {
+                stageTracker.recordStage(screenshotId, IngestionStage.DECODED, operationId)
                 hashes = runCatching {
                     perceptualHasher.computeDHash(bitmap) to perceptualHasher.computePHash(bitmap)
                 }.getOrNull()
@@ -66,15 +84,16 @@ class IndexScreenshotWorker @AssistedInject constructor(
             } finally {
                 bitmap.recycle()
             }
-        } ?: return@withContext Result.failure()
+        } ?: return Result.failure()
 
-        when (ocrResult) {
+        return when (ocrResult) {
             is AppResult.Failure -> {
                 val failStatus = if (ocrResult.error is AppError.ModelError) {
                     IndexingStatus.FAILED_MODEL
                 } else {
                     IndexingStatus.FAILED_CORRUPT
                 }
+                stageTracker.recordRetry(screenshotId)
                 screenshotDao.updateIndexingStatus(
                     id = screenshotId,
                     status = failStatus.name,
@@ -83,7 +102,8 @@ class IndexScreenshotWorker @AssistedInject constructor(
                 Result.failure()
             }
             is AppResult.Success -> {
-                persistOcrSuccess(row, ocrResult.value, hashes, visual)
+                stageTracker.recordStage(screenshotId, IngestionStage.OCR_DONE, operationId)
+                persistOcrSuccess(row, ocrResult.value, hashes, visual, operationId)
                 Result.success()
             }
         }
@@ -125,6 +145,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
         doc: OcrDocument,
         hashes: Pair<Long, Long>?,
         visual: VisualAnalysisResult,
+        operationId: String,
     ) {
         val docEntity = OcrDocumentEntity(
             screenshotId = row.id,
@@ -156,7 +177,14 @@ class IndexScreenshotWorker @AssistedInject constructor(
             collectionLabels = "",
         )
 
-        val stage = postOcrCoordinator.buildArtifacts(row.id, doc, visual)
+        val stage = postOcrCoordinator.buildArtifacts(
+            screenshotId = row.id,
+            doc = doc,
+            visualAnalysis = visual,
+            onStage = { pipelineStage ->
+                stageTracker.recordStage(row.id, pipelineStage, operationId)
+            },
+        )
         val embeddingResult = stage.embeddings
         val entityArtifacts = stage.entities
         val classification = stage.classification
@@ -174,6 +202,9 @@ class IndexScreenshotWorker @AssistedInject constructor(
                 visualTags = visual.visualLabels.joinToString(", "),
                 dominantColors = visual.dominantColors.joinToString(", "),
                 colorSignature = visual.colorSignature ?: row.colorSignature,
+                pipelineStage = IngestionStage.PUBLISHED.name,
+                operationId = operationId,
+                stageUpdatedAtMs = stageTracker.currentEpochMs(),
             ),
             ocrDocument = docEntity,
             ocrBlocks = blockEntities,
@@ -186,7 +217,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
             entities = entityArtifacts.rows,
             categories = classification.crossRefsToInsert,
         )
-        postOcrCoordinator.runFollowUpTasks(row.id, doc, stage)
+        postOcrCoordinator.publishVectorsAndFollowUp(row.id, doc, stage)
     }
 
     companion object {

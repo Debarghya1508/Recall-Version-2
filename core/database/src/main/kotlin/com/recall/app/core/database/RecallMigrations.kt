@@ -63,4 +63,27 @@ object RecallMigrations {
             )
         }
     }
+
+    val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE `screenshots` ADD COLUMN `memory_type` TEXT NOT NULL DEFAULT 'SCREENSHOT'",
+            )
+            db.execSQL(
+                "ALTER TABLE `screenshots` ADD COLUMN `pipeline_stage` TEXT NOT NULL DEFAULT 'DISCOVERED'",
+            )
+            db.execSQL(
+                "ALTER TABLE `screenshots` ADD COLUMN `operation_id` TEXT",
+            )
+            db.execSQL(
+                "ALTER TABLE `screenshots` ADD COLUMN `retry_count` INTEGER NOT NULL DEFAULT 0",
+            )
+            db.execSQL(
+                "ALTER TABLE `screenshots` ADD COLUMN `stage_updated_at_ms` INTEGER NOT NULL DEFAULT 0",
+            )
+            db.execSQL(
+                "UPDATE `screenshots` SET `pipeline_stage` = 'GRAPH_UPDATED' WHERE `indexing_status` = 'INDEXED'",
+            )
+        }
+    }
 }

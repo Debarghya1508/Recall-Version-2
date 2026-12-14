@@ -8,6 +8,7 @@ import com.recall.app.core.common.IoDispatcher
 import com.recall.app.core.common.RecallLogger
 import com.recall.app.core.database.dao.ScreenshotDao
 import com.recall.app.core.model.IndexingStatus
+import com.recall.app.core.model.VectorIndexUpdater
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CoroutineDispatcher
@@ -23,6 +24,7 @@ class ReindexEmbeddingsWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val screenshotDao: ScreenshotDao,
     private val embeddingBuilder: ScreenshotEmbeddingBuilder,
+    private val vectorIndexUpdater: VectorIndexUpdater,
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : CoroutineWorker(appContext, params) {
@@ -59,6 +61,13 @@ class ReindexEmbeddingsWorker @AssistedInject constructor(
             modelVersion = buildResult.appliedModelVersion,
             embeddings = buildResult.entities,
         )
+        if (buildResult.entities.isNotEmpty()) {
+            vectorIndexUpdater.upsertMemoryVectors(
+                provenance = embeddingBuilder.activeProvenance,
+                memoryId = screenshotId,
+                chunks = embeddingBuilder.toMemoryVectorChunks(screenshotId, buildResult.entities),
+            )
+        }
         logger.d(
             TAG,
             "Re-embedded $screenshotId (${buildResult.entities.size} chunks -> v${buildResult.appliedModelVersion})",

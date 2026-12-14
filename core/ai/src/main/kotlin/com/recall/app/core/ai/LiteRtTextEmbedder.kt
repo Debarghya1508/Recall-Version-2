@@ -37,6 +37,7 @@ class LiteRtTextEmbedder @Inject constructor(
     override val dimension: Int = EMBEDDING_DIM
 
     private val initMutex = Mutex()
+    private val inferenceMutex = Mutex()
 
     @Volatile
     private var runtime: LoadedRuntime? = null
@@ -47,6 +48,9 @@ class LiteRtTextEmbedder @Inject constructor(
         val batchSize: Int,
         val seqLen: Int,
         val inputIndices: InputTensorIndices,
+        val idsBuffer: ByteBuffer,
+        val maskBuffer: ByteBuffer,
+        val typeBuffer: ByteBuffer,
     )
 
     private data class InputTensorIndices(
@@ -69,26 +73,29 @@ class LiteRtTextEmbedder @Inject constructor(
                 is AppResult.Failure -> return@withContext initResult
             }
 
-            runCatching {
-                val results = ArrayList<FloatArray>(texts.size)
-                val step = loaded.batchSize.coerceAtLeast(1)
-                var offset = 0
-                while (offset < texts.size) {
-                    val end = (offset + step).coerceAtMost(texts.size)
-                    val slice = texts.subList(offset, end)
-                    results.addAll(runSingleBatch(loaded, slice))
-                    offset = end
-                }
-                results
-            }.fold(
-                onSuccess = { AppResult.Success(it) },
-                onFailure = { error ->
-                    logger.e(TAG, "Embedding inference failed", error)
-                    AppResult.Failure(
-                        AppError.ModelError("Embedding inference failed: ${error.javaClass.simpleName}"),
-                    )
-                },
-            )
+            // LiteRT Interpreter instances are not thread-safe under concurrent invoke; serialize batch inference.
+            inferenceMutex.withLock {
+                runCatching {
+                    val results = ArrayList<FloatArray>(texts.size)
+                    val step = loaded.batchSize.coerceAtLeast(1)
+                    var offset = 0
+                    while (offset < texts.size) {
+                        val end = (offset + step).coerceAtMost(texts.size)
+                        val slice = texts.subList(offset, end)
+                        results.addAll(runSingleBatch(loaded, slice))
+                        offset = end
+                    }
+                    results
+                }.fold(
+                    onSuccess = { AppResult.Success(it) },
+                    onFailure = { error ->
+                        logger.e(TAG, "Embedding inference failed", error)
+                        AppResult.Failure(
+                            AppError.ModelError("Embedding inference failed: ${error.javaClass.simpleName}"),
+                        )
+                    },
+                )
+            }
         }
 
     private fun runSingleBatch(loaded: LoadedRuntime, texts: List<String>): List<FloatArray> {
@@ -96,12 +103,9 @@ class LiteRtTextEmbedder @Inject constructor(
         val seqLen = loaded.seqLen
         val sequences = texts.map { loaded.tokenizer.encode(it, maxSeqLen = seqLen) }
 
-        val idsBuffer = ByteBuffer.allocateDirect(batchSize * seqLen * Int.SIZE_BYTES)
-            .order(ByteOrder.nativeOrder())
-        val maskBuffer = ByteBuffer.allocateDirect(batchSize * seqLen * Int.SIZE_BYTES)
-            .order(ByteOrder.nativeOrder())
-        val typeBuffer = ByteBuffer.allocateDirect(batchSize * seqLen * Int.SIZE_BYTES)
-            .order(ByteOrder.nativeOrder())
+        val idsBuffer = loaded.idsBuffer.apply { clear() }
+        val maskBuffer = loaded.maskBuffer.apply { clear() }
+        val typeBuffer = loaded.typeBuffer.apply { clear() }
 
         for (b in 0 until batchSize) {
             val seq = sequences.getOrNull(b)
@@ -164,12 +168,16 @@ class LiteRtTextEmbedder @Inject constructor(
                 val seqLen = firstShape.getOrNull(1)?.coerceAtLeast(16)
                     ?: WordPieceTokenizer.DEFAULT_MAX_SEQ_LEN
 
+                val bufferCap = batchSize * seqLen * Int.SIZE_BYTES
                 val loaded = LoadedRuntime(
                     interpreter = interpreter,
                     tokenizer = tokenizer,
                     batchSize = batchSize,
                     seqLen = seqLen,
                     inputIndices = indices,
+                    idsBuffer = ByteBuffer.allocateDirect(bufferCap).order(ByteOrder.nativeOrder()),
+                    maskBuffer = ByteBuffer.allocateDirect(bufferCap).order(ByteOrder.nativeOrder()),
+                    typeBuffer = ByteBuffer.allocateDirect(bufferCap).order(ByteOrder.nativeOrder()),
                 )
                 runtime = loaded
                 AppResult.Success(loaded)

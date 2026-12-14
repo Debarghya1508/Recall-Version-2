@@ -30,6 +30,7 @@ import com.recall.app.core.model.ScreenshotRepository
 import com.recall.app.core.model.ScreenshotSummary
 import com.recall.app.core.model.SmartCategory
 import com.recall.app.core.model.VaultRepository
+import com.recall.app.core.model.VectorIndexUpdater
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -52,6 +53,8 @@ class ScreenshotRepositoryImpl @Inject constructor(
     private val duplicateDao: DuplicateDao,
     private val vaultAndBatchDao: VaultAndBatchDao,
     private val ingestionCoordinator: MediaIngestionCoordinator,
+    private val embeddingBuilder: ScreenshotEmbeddingBuilder,
+    private val vectorIndexUpdater: VectorIndexUpdater,
     private val logger: RecallLogger,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ScreenshotRepository {
@@ -139,6 +142,7 @@ class ScreenshotRepositoryImpl @Inject constructor(
                     }
                 }
                 val deleted = screenshotDao.deleteByIds(ids)
+                vectorIndexUpdater.deleteMemoryVectors(embeddingBuilder.activeProvenance, ids.toSet())
                 AppResult.Success(CleanupResult(removedFromRecallCount = deleted, freedBytesEstimate = freed))
             }.getOrElse { error ->
                 logger.e(TAG, "deleteScreenshots failed", error)
@@ -150,6 +154,7 @@ class ScreenshotRepositoryImpl @Inject constructor(
         runCatching {
             cancelActiveJobs()
             duplicateDao.wipeAllTables()
+            vectorIndexUpdater.clearSpace(embeddingBuilder.activeProvenance)
             File(context.filesDir, SafeBitmapDecoder.MEDIA_DIR).deleteRecursively()
             File(context.filesDir, SafeBitmapDecoder.THUMBS_DIR).deleteRecursively()
             File(context.filesDir, VaultRepositoryImpl.VAULT_DIR).deleteRecursively()

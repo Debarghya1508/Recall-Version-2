@@ -20,4 +20,6 @@ interface MediaIngestionCoordinator {
     suspend fun enqueueStaleEmbeddingReindex(): AppResult<Int>
     suspend fun enqueueUnclassifiedBackfill(): AppResult<Int>
     suspend fun enqueueEntityBackfill(): AppResult<Int>
+    suspend fun pauseIndexing(): AppResult<Unit> = AppResult.Success(Unit)
+    suspend fun resumeIndexing(): AppResult<Int> = AppResult.Success(0)
 }

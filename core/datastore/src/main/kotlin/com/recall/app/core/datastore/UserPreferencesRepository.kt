@@ -39,6 +39,7 @@ data class UserPreferences(
     val autoImportScreenshots: Boolean = true,
     val autoImportScope: AutoImportScope = AutoImportScope.ALL_PHOTOS,
     val duplicateSensitivity: DuplicateSensitivity = DuplicateSensitivity.BALANCED,
+    val indexingPaused: Boolean = false,
 )
 
 interface UserPreferencesRepository {
@@ -60,6 +61,8 @@ interface UserPreferencesRepository {
 
     suspend fun setDuplicateSensitivity(sensitivity: DuplicateSensitivity) = Unit
 
+    suspend fun setIndexingPaused(paused: Boolean) = Unit
+
     suspend fun clearAll()
 }
 
@@ -75,6 +78,7 @@ class DataStoreUserPreferencesRepository @Inject constructor(@param:ApplicationC
         val autoImportScreenshots = booleanPreferencesKey("auto_import_screenshots")
         val autoImportScope = stringPreferencesKey("auto_import_scope")
         val duplicateSensitivity = stringPreferencesKey("duplicate_sensitivity")
+        val indexingPaused = booleanPreferencesKey("indexing_paused")
     }
 
     override val preferences: Flow<UserPreferences> = context.recallDataStore.data.map { prefs ->
@@ -93,6 +97,7 @@ class DataStoreUserPreferencesRepository @Inject constructor(@param:ApplicationC
             duplicateSensitivity = prefs[Keys.duplicateSensitivity]
                 ?.let { runCatching { DuplicateSensitivity.valueOf(it) }.getOrNull() }
                 ?: DuplicateSensitivity.BALANCED,
+            indexingPaused = prefs[Keys.indexingPaused] ?: false,
         )
     }
 
@@ -126,6 +131,10 @@ class DataStoreUserPreferencesRepository @Inject constructor(@param:ApplicationC
 
     override suspend fun setDuplicateSensitivity(sensitivity: DuplicateSensitivity) {
         context.recallDataStore.edit { it[Keys.duplicateSensitivity] = sensitivity.name }
+    }
+
+    override suspend fun setIndexingPaused(paused: Boolean) {
+        context.recallDataStore.edit { it[Keys.indexingPaused] = paused }
     }
 
     override suspend fun clearAll() {

@@ -6,8 +6,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.recall.app.core.common.RecallLogger
 import com.recall.app.core.model.AppResult
+import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,6 +48,36 @@ class LiteRtTextEmbedderTest {
         val simRelated = cosine(vectors[0], vectors[1])
         val simUnrelated = cosine(vectors[0], vectors[2])
         assertThat(simRelated).isGreaterThan(simUnrelated)
+    }
+
+    @Test
+    fun concurrentEmbedCallsAreSerializedWithoutCorruptingVectors() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val embedder = LiteRtTextEmbedder(context, Dispatchers.Default, noOpLogger)
+        val prompts = listOf(
+            "UPI payment receipt 500 rupees Swiggy food order",
+            "IndiGo flight boarding pass DEL to BLR gate 12",
+            "Kotlin coroutine Mutex thread safety synchronized interpreter",
+            "Academic transcript Computer Science semester grades",
+        )
+
+        val baseline = prompts.map { prompt ->
+            (embedder.embed(prompt) as AppResult.Success).value
+        }
+
+        val concurrent = (0 until 8).map { idx ->
+            async(Dispatchers.Default) {
+                idx % prompts.size to (embedder.embed(prompts[idx % prompts.size]) as AppResult.Success).value
+            }
+        }.awaitAll()
+
+        concurrent.forEach { (promptIndex, vector) ->
+            val expected = baseline[promptIndex]
+            assertThat(vector).hasLength(expected.size)
+            for (d in expected.indices) {
+                assertThat(abs(vector[d] - expected[d])).isLessThan(1e-4f)
+            }
+        }
     }
 
     private fun cosine(a: FloatArray, b: FloatArray): Float {

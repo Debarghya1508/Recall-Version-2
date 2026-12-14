@@ -81,3 +81,19 @@
 | **OPPO CPH2737 (`arm64-v8a`, Android 16)** | `HybridSearchBenchmarkTest` (1,000 synthetic items) | **`1/1` passed (`7.489s`)** |
 | **OPPO CPH2737 (`arm64-v8a`, Android 16)** | R8 Release APK Cold Start (`am start -W`) & Memory | **`1,069 ms` TotalTime**; **`84,710 KB` (`~82.7 MB`) `TOTAL PSS`** (`Java Heap 4,488 KB`, `Native Heap 4,976 KB`) |
 | **Emulator `recall_api36_ps16k` (16 KB `16384` Kernel)** | `LiteRtTextEmbedderTest` / `ScreenshotDaoTest` / `HybridSearchBenchmarkTest` | **`4/4` passed** (`2.586s` / `0.918s`+`0.117s` / `12.011s`) |
+
+---
+
+## 7. Phase 16 Persistent Vector Engine & HNSW Evaluation (Observed)
+
+Measured via [VectorIndexEngineTest.kt](../core/retrieval/src/test/kotlin/com/recall/app/core/retrieval/VectorIndexEngineTest.kt) (`1,000` L2-normalized 384-d `Int8` vectors on Temurin JDK 21) and physical hardware instrumentation (`OPPO CPH2737`, Android 16):
+
+| Measurement / Benchmark | Engine / Configuration | Observed Result |
+| :--- | :--- | :--- |
+| **1,000-Vector Index Build** | `PersistentQuantizedVectorEngine` (binary `RCV2` + `CRC32`) | **`23.46 ms`** (exact recall `1.000`) |
+| **1,000-Vector Graph Build + Search** | `HnswVectorEvaluator` (pure Kotlin, 384-d `Int8`) | **`1,274.76 ms`** build, **`Recall@10 = 0.985`** vs exact oracle |
+| **Concurrent LiteRT Stress Test (`CPH2737`)** | `LiteRtTextEmbedderTest` (`8` concurrent coroutines + `inferenceMutex`) | **`2/2` passed** (deterministic parity vs sequential baseline) |
+| **Database Migration & Recovery (`CPH2737`)** | `ScreenshotDaoTest` (`MIGRATION_2_3`, stale claims, 3k rows) | **`6/6` passed** |
+| **1,000-Item Hybrid Benchmark (`CPH2737`)** | `HybridSearchBenchmarkTest` (`PersistentQuantizedVectorEngine`) | **`1/1` passed** |
+
+> **Architecture Decision (`ADR-031`):** Retained `PersistentQuantizedVectorEngine` as the default Phase 16 production engine (`54x` faster build time, exact recall, minimal disk/RAM overhead at 1k–10k items), while keeping `HnswVectorEvaluator` benchmarked for Phase 28 50k–100k partitioning evaluation. Live R8 cold-start PSS post-startup-deferral (`STARTUP_SWEEP_DELAY_MS = 2,200L`) will be re-profiled on `CPH2737` alongside Phase 17/28 Macrobenchmark.
