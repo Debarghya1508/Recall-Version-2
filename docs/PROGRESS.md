@@ -1,7 +1,7 @@
 # Project Progress Log — Recall
 
-> **Current Phase:** v1.4.1 Large-Library Crash Fix & Scaling Hardening Complete (`versionCode = 5`)  
-> **Last Updated:** 2026-12-12  
+> **Current Phase:** Phase 15 Baseline Audit Complete -> Entering Phase 16 Persistent Memory Core (`feat/recall-2.0`, base `6218834`)  
+> **Last Updated:** 2026-12-15  
 > **Workspace:** `c:\Users\rikde\Desktop\recall v2`  
 > **GitHub Remote:** `https://github.com/Debarghya1508/Recall-Version-2`
 
@@ -26,6 +26,8 @@
 | **Phase 12** | AI/ML Evaluation & Performance Optimization | **Completed** | `VectorBlobCodec` 4x loop unrolling + zero-lock `InMemoryVectorIndex` snapshot, `app/src/main/baseline-prof.txt`, `ml-eval/` Python zero-leakage harness, Kotlin `ScaleAndEvaluationBenchmarkTest` (`100–10k` items, `6.66 ms` vector P95 / `9.45 ms` hybrid P95 on JVM), [PERFORMANCE.md](PERFORMANCE.md) updated |
 | **Phase 13** | Comprehensive Testing & Independent Code Audit | **Completed** | [AUDIT_REPORT.md](AUDIT_REPORT.md); `91/91` JVM & Robolectric tests across 41 suites, `ktlintCheck` + `detekt` + `lintDebug` + `compileReleaseKotlin` green; TalkBack `CustomActions`, `48.dp` touch target, Screen 17 licenses & R8 ProGuard keep rules fixed |
 | **Phase 14** | Release Engineering & Play Store Preparation | **Completed** | Release R8 `.aab` (`52.98 MB` / `~30.48 MB` `arm64-v8a` payload), all 8 64-bit `.so` ELF `PT_LOAD 0x4000` aligned, Play signing config, [PRIVACY_POLICY.md](PRIVACY_POLICY.md), [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) + Screen 17 offline notices, [PLAY_STORE.md](PLAY_STORE.md) submission packet |
+| **Phase 15** | Recall 2.0 Baseline Audit & Planning | **Completed** | Audited commit `6218834` (`112/112` unit tests across `47` suites, `82.53 MB` `.aab`); authored [RECALL_2_BASELINE_AUDIT.md](RECALL_2_BASELINE_AUDIT.md), [RECALL_2_MASTER_PLAN.md](RECALL_2_MASTER_PLAN.md), [RECALL_2_ARCHITECTURE.md](RECALL_2_ARCHITECTURE.md), [RECALL_2_RISK_REGISTER.md](RECALL_2_RISK_REGISTER.md), [RECALL_2_ACCEPTANCE_CRITERIA.md](RECALL_2_ACCEPTANCE_CRITERIA.md) |
+| **Phase 16** | Recall Core: Persistent Memory Infrastructure | **In Progress** | Unified `MemoryItem` abstraction, persistent versioned vector index, 9-stage durable pipeline, `LiteRtTextEmbedder` mutex, deferred startup |
 
 ---
 
