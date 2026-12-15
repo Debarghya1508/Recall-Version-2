@@ -6,6 +6,7 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.recall.app.core.ai.DocumentLayoutAnalyzer
+import com.recall.app.core.ai.IndianMultilingualNormalizer
 import com.recall.app.core.ai.OcrEngine
 import com.recall.app.core.ai.PerceptualHasher
 import com.recall.app.core.ai.VisualAnalysisResult
@@ -184,7 +185,7 @@ class IndexScreenshotWorker @AssistedInject constructor(
         }
         val ftsEntity = ScreenshotFtsEntity(
             screenshotId = row.id,
-            normalizedText = doc.normalizedText,
+            normalizedText = IndianMultilingualNormalizer.buildFtsAugmentedText(doc.normalizedText),
             entityTokens = "",
             collectionLabels = "",
         )

@@ -80,6 +80,35 @@ object ModelLicenseRegistry {
 
     val defaultApprovedManifest: MultimodalModelManifest = candidateManifests.first()
 
+    val multilingualTextCandidates: List<MultimodalModelManifest> = listOf(
+        MultimodalModelManifest(
+            modelId = "paraphrase-multilingual-minilm-l12-v2-int8",
+            modelVersion = 2,
+            dimension = 384,
+            licenseSpdx = "Apache-2.0",
+            licenseStatus = ModelLicenseStatus.APPROVED_COMMERCIAL,
+            imageInputSizePx = 0,
+            maxTextTokens = 128,
+            quantization = "INT8",
+            visionAssetFileName = "",
+            textAssetFileName = "paraphrase_multilingual_minilm_l12_int8.tflite",
+            sha256 = "",
+        ),
+        MultimodalModelManifest(
+            modelId = "multilingual-e5-small-int8",
+            modelVersion = 2,
+            dimension = 384,
+            licenseSpdx = "MIT",
+            licenseStatus = ModelLicenseStatus.APPROVED_COMMERCIAL,
+            imageInputSizePx = 0,
+            maxTextTokens = 128,
+            quantization = "INT8",
+            visionAssetFileName = "",
+            textAssetFileName = "multilingual_e5_small_int8.tflite",
+            sha256 = "",
+        ),
+    )
+
     fun validateForLoading(manifest: MultimodalModelManifest, file: File): AppError.ModelError? {
         if (!manifest.isCommercialEligible()) {
             return AppError.ModelError(

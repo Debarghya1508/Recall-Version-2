@@ -1,6 +1,6 @@
 # Project Progress Log — Recall
 
-> **Current Phase:** Phase 17 Complete -> Entering Phase 18 Multilingual Intelligence Engine (`feat/recall-2.0`, base `6218834`)  
+> **Current Phase:** Phase 18 Complete -> Entering Phase 19 Recall Intelligence: Advanced Local RAG (`feat/recall-2.0`, base `6218834`)  
 > **Last Updated:** 2026-12-15  
 > **Workspace:** `c:\Users\rikde\Desktop\recall v2`  
 > **GitHub Remote:** `https://github.com/Debarghya1508/Recall-Version-2`
@@ -29,7 +29,22 @@
 | **Phase 15** | Recall 2.0 Baseline Audit & Planning | **Completed** | Audited commit `6218834` (`112/112` unit tests across `47` suites, `82.53 MB` `.aab`); authored [RECALL_2_BASELINE_AUDIT.md](RECALL_2_BASELINE_AUDIT.md), [RECALL_2_MASTER_PLAN.md](RECALL_2_MASTER_PLAN.md), [RECALL_2_ARCHITECTURE.md](RECALL_2_ARCHITECTURE.md), [RECALL_2_RISK_REGISTER.md](RECALL_2_RISK_REGISTER.md), [RECALL_2_ACCEPTANCE_CRITERIA.md](RECALL_2_ACCEPTANCE_CRITERIA.md) |
 | **Phase 16** | Recall Core: Persistent Memory Infrastructure | **Completed** | Unified `MemoryItem` + Room `MIGRATION_2_3`, checksummed versioned binary `PersistentQuantizedVectorEngine` + `VectorIndexUpdater`, `LiteRtTextEmbedder` mutex, 9-stage durable pipeline + pause/resume/thermal/debounce, `124` unit tests (`60` suites) + `9/9` physical `CPH2737` androidTests; [QUALIFICATION_PERSISTENT_INDEX.md](QUALIFICATION_PERSISTENT_INDEX.md) |
 | **Phase 17** | Recall Vision: True Multimodal Intelligence | **Completed** | Audited optional `VisionEmbeddingProvider` + `ModelLicenseRegistry`, isolated multimodal vector RRF fusion, `DominantColorAnalyzer` dark/light bg + visual attr search, `DocumentLayoutAnalyzer` (7 layouts + provenance), `BreakIterator` Unicode-safe `TextChunker`, Room `MIGRATION_3_4` (`4.json`), `133` unit tests (`62` suites) + `10/10` physical `CPH2737` androidTests; [QUALIFICATION_MULTIMODAL_VISION.md](QUALIFICATION_MULTIMODAL_VISION.md) |
-| **Phase 18** | Multilingual Intelligence Engine | **Next** | Script routing (Latin/Devanagari/Bengali eval), multilingual retrieval benchmark, Indian contextual normalization |
+| **Phase 18** | Multilingual Intelligence Engine | **Completed** | Script router (`BENGALI`/`DEVANAGARI`/`LATIN` honest status + SPI), `\p{M}` Indic tokenization fix, Devanagari/Bengali->Roman transliteration & bilingual query/FTS bridge, Indian lakh/crore/numeral/month/ambiguous-date normalization (`rawValue` preserved), `140` unit tests (`64` suites) + `10/10` physical `CPH2737` androidTests; [QUALIFICATION_MULTILINGUAL.md](QUALIFICATION_MULTILINGUAL.md) |
+| **Phase 19** | Recall Intelligence: Advanced Local RAG | **Next** | Modular RAG orchestrator, bounded reasoning state machine, prompt-injection sanitization, claim-level citations, 3-tier `LocalGenerationProvider` |
+
+---
+
+## 1C. Recall 2.0 Phase 18 Verification Results (`ADR-033`, Observed)
+
+- **Capabilities Implemented:**
+  - **Script Detection & Extensible OCR Routing (`:core:model`, `:core:ai`):** Extended `OcrScript` (`LATIN`, `DEVANAGARI`, `BENGALI`, `OTHER_UNSUPPORTED`), added [ScriptOcrRouter.kt](../core/ai/src/main/kotlin/com/recall/app/core/ai/ScriptOcrRouter.kt) (`OptionalScriptRecognizer` SPI + `NoOpBengaliOcrFallback` + explicit capability table), and wired per-block mixed-script detection cleanly into [MlKitOcrEngine.kt](../core/ai/src/main/kotlin/com/recall/app/core/ai/MlKitOcrEngine.kt).
+  - **Offline Cross-Script & Romanized Bridge (`:core:ai`, `:core:retrieval`, `:core:media`, `ml-eval/`):** Created [MultilingualTranslationTable.kt](../core/ai/src/main/kotlin/com/recall/app/core/ai/MultilingualTranslationTable.kt) and [IndianMultilingualNormalizer.kt](../core/ai/src/main/kotlin/com/recall/app/core/ai/IndianMultilingualNormalizer.kt); fixed Unicode combining mark (`\p{M}`) word boundaries in [QueryParser.kt](../core/retrieval/src/main/kotlin/com/recall/app/core/retrieval/QueryParser.kt) and [LexicalScorer.kt](../core/retrieval/src/main/kotlin/com/recall/app/core/retrieval/LexicalScorer.kt); augmented FTS indexing in [IndexScreenshotWorker.kt](../core/media/src/main/kotlin/com/recall/app/core/media/IndexScreenshotWorker.kt); registered Apache-2.0/MIT multilingual embedder candidates in `ModelLicenseRegistry` + authored `ml-eval/multilingual_benchmark.py` and `ml-eval/test_multilingual.py`.
+  - **Indian Contextual Normalization (`:core:ai` + `:core:retrieval`):** Updated [RegexContextualEntityExtractor.kt](../core/ai/src/main/kotlin/com/recall/app/core/ai/RegexContextualEntityExtractor.kt) and `QueryParser` for lakh/crore/hazaar multipliers, regional digits (`०-९`, `০-৯`), Hindi/Bengali months & PNR/UTR labels, and explicit slash-date disambiguation (`ConfidenceLevel.MEDIUM` on ambiguous dates) while keeping `rawValue` untouched.
+- **Automated Verification (`.\gradlew.bat ktlintFormat ktlintCheck detekt :core:model:test testDebugUnitTest :app:bundleRelease lintDebug --no-daemon` -> `BUILD SUCCESSFUL`, 2159 tasks):**
+  - **`140` unit & Robolectric tests across `64` suites (`0` failures, `0` skipped, `0` errors)** — including `MultilingualAndIndianNormalizerTest` and `MultilingualRetrievalTest`.
+  - **Physical `OPPO CPH2737` (`arm64-v8a`, Android 16) Instrumentation Gate (`10/10` passed, `0` failures, `0` skipped):** `:core:database` `7/7`, `:core:ai` `2/2`, `:core:retrieval` `1/1`.
+  - **Release `.aab` & Manifest Audit:** `app-release.aab` = `86,615,868` bytes (`82.60 MB`), **0** forbidden permissions.
+  - **Honest Blockers Recorded:** Python `ml-eval/multilingual_benchmark.py` execution is `Blocked (ENV-002)`; bundled OCR bitmap support remains Latin + Devanagari only unless an optional licensed Bengali OCR pack is provisioned.
 
 ---
 

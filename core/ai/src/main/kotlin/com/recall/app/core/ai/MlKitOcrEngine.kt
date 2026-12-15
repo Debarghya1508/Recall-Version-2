@@ -67,16 +67,8 @@ class MlKitOcrEngine @Inject constructor(
                 val mergedBlocks = OcrBlockMerger.merge(latinBlocks, devBlocks)
                 val rawText = mergedBlocks.joinToString("\n\n") { it.text }.trim()
                 val normalizedText = OcrTextNormalizer.normalize(rawText)
-                val scripts = buildSet {
-                    if (mergedBlocks.any { it.script == OcrScript.LATIN }) add(OcrScript.LATIN)
-                    if (mergedBlocks.any {
-                            it.script == OcrScript.DEVANAGARI ||
-                                OcrTextNormalizer.containsDevanagari(it.text)
-                        }
-                    ) {
-                        add(OcrScript.DEVANAGARI)
-                    }
-                }
+                val scripts = IndianMultilingualNormalizer.detectScripts(rawText) +
+                    mergedBlocks.map { it.script }
 
                 OcrDocument(
                     screenshotId = screenshotId,
@@ -116,11 +108,7 @@ class MlKitOcrEngine @Inject constructor(
                 imageWidth = imageWidth,
                 imageHeight = imageHeight,
             )
-            val script = if (OcrTextNormalizer.containsDevanagari(blockText)) {
-                OcrScript.DEVANAGARI
-            } else {
-                defaultScript
-            }
+            val script = ScriptOcrRouter.classifyBlockScript(blockText, defaultScript)
             OcrBlock(
                 id = UUID.randomUUID().toString(),
                 screenshotId = screenshotId,

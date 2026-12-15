@@ -26,6 +26,8 @@ enum class IndexingStatus {
 enum class OcrScript {
     LATIN,
     DEVANAGARI,
+    BENGALI,
+    OTHER_UNSUPPORTED,
 }
 
 @Serializable

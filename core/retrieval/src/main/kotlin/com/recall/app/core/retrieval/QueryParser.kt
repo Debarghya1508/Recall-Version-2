@@ -1,5 +1,6 @@
 package com.recall.app.core.retrieval
 
+import com.recall.app.core.ai.IndianMultilingualNormalizer
 import com.recall.app.core.model.SmartCategory
 import java.time.Instant
 import java.time.LocalDate
@@ -26,22 +27,32 @@ object QueryParser {
             """\s+and\s+(?:₹|rs\.?|inr|\$)?\s*(\d[\d,]*(?:\.\d{1,2})?)\b""",
         RegexOption.IGNORE_CASE,
     )
+    private const val UNIT_GROUP = "(lakh|lac|lakhs|crore|cr|hazaar|hajar|k)?"
     private val underAmountRegex = Regex(
-        """\b(?:under|below|less\s+than|<)\s+(?:₹|rs\.?|inr|\$)?\s*(\d[\d,]*(?:\.\d{1,2})?)\b""",
+        """\b(?:under|below|less\s+than|<)\s+(?:₹|rs\.?|inr|\$)?\s*""" +
+            """(\d[\d,]*(?:\.\d{1,2})?)\s*$UNIT_GROUP\b""",
         RegexOption.IGNORE_CASE,
     )
     private val overAmountRegex = Regex(
-        """\b(?:above|over|more\s+than|greater\s+than|>)\s+(?:₹|rs\.?|inr|\$)?\s*(\d[\d,]*(?:\.\d{1,2})?)\b""",
+        """\b(?:above|over|more\s+than|greater\s+than|>)\s+(?:₹|rs\.?|inr|\$)?\s*""" +
+            """(\d[\d,]*(?:\.\d{1,2})?)\s*$UNIT_GROUP\b""",
         RegexOption.IGNORE_CASE,
     )
     private val prefixCurrencyAmountRegex = Regex(
-        """(₹|\$|€)\s*(\d[\d,]*(?:\.\d{1,2})?)|\b(rs\.?|inr|usd|eur)\s*(\d[\d,]*(?:\.\d{1,2})?)\b""",
+        """(₹|\$|€)\s*(\d[\d,]*(?:\.\d{1,2})?)\s*$UNIT_GROUP|""" +
+            """\b(rs\.?|inr|usd|eur)\s*(\d[\d,]*(?:\.\d{1,2})?)\s*$UNIT_GROUP\b""",
         RegexOption.IGNORE_CASE,
     )
     private val suffixCurrencyAmountRegex = Regex(
-        """\b(\d[\d,]*(?:\.\d{1,2})?)\s*(rupees|rupee|rs\.?|inr|dollars|dollar|usd)\b""",
+        """\b(\d[\d,]*(?:\.\d{1,2})?)\s*$UNIT_GROUP\s*""" +
+            """(rupees|rupee|rupaye|taka|rs\.?|inr|dollars|dollar|usd|रुपये|रुपया|টাকা)(?!\p{L})""",
         RegexOption.IGNORE_CASE,
     )
+    private val standaloneScaledInrRegex = Regex(
+        """\b(\d[\d,]*(?:\.\d{1,2})?)\s*(lakh|lac|lakhs|crore|cr|hazaar|hajar)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val tokenSplitRegex = Regex("""[^\p{L}\p{M}\p{N}]+""")
     private val yearRegex = Regex("""\b(20\d{2})\b""")
     private const val MONTH_ALT =
         "january|jan|february|feb|march|mar|april|apr|may|june|jun|" +
@@ -73,7 +84,7 @@ object QueryParser {
     )
 
     fun parse(rawQuery: String, nowEpochMs: Long, zoneId: ZoneId = ZoneId.systemDefault()): ParsedQueryFacets {
-        val trimmed = rawQuery.trim()
+        val trimmed = IndianMultilingualNormalizer.normalizeRegionalDigits(rawQuery.trim())
         val normalized = trimmed.lowercase(Locale.ROOT).replace(whitespaceRegex, " ").trim()
         if (normalized.isEmpty()) {
             return ParsedQueryFacets(
@@ -139,29 +150,48 @@ object QueryParser {
             }
         },
         { q ->
-            underAmountRegex.find(q)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()?.let { maxVal ->
-                AmountConstraint(max = maxVal, currency = detectCurrency(q))
+            underAmountRegex.find(q)?.let { m ->
+                val maxVal = IndianMultilingualNormalizer.parseScaledIndianNumber(
+                    m.groupValues[1],
+                    m.groupValues[2].takeIf { it.isNotBlank() },
+                )
+                maxVal?.let { AmountConstraint(max = it, currency = detectCurrency(q)) }
             }
         },
         { q ->
-            overAmountRegex.find(q)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull()?.let { minVal ->
-                AmountConstraint(min = minVal, currency = detectCurrency(q))
+            overAmountRegex.find(q)?.let { m ->
+                val minVal = IndianMultilingualNormalizer.parseScaledIndianNumber(
+                    m.groupValues[1],
+                    m.groupValues[2].takeIf { it.isNotBlank() },
+                )
+                minVal?.let { AmountConstraint(min = it, currency = detectCurrency(q)) }
             }
         },
         { q ->
             prefixCurrencyAmountRegex.find(q)?.let { m ->
-                val num = m.groupValues[2].ifBlank { m.groupValues[4] }.replace(",", "").toDoubleOrNull()
-                val sym = m.groupValues[1].ifBlank { m.groupValues[3] }.lowercase(Locale.ROOT).trimEnd('.')
+                val digits = m.groupValues[2].ifBlank { m.groupValues[5] }
+                val unit = m.groupValues[3].ifBlank { m.groupValues[6] }.takeIf { it.isNotBlank() }
+                val num = IndianMultilingualNormalizer.parseScaledIndianNumber(digits, unit)
+                val sym = m.groupValues[1].ifBlank { m.groupValues[4] }.lowercase(Locale.ROOT).trimEnd('.')
                 val currency = currencyByToken[sym] ?: sym.uppercase(Locale.ROOT)
                 num?.let { AmountConstraint(exact = it, currency = currency) }
             }
         },
         { q ->
             suffixCurrencyAmountRegex.find(q)?.let { m ->
-                val num = m.groupValues[1].replace(",", "").toDoubleOrNull()
-                val unit = m.groupValues[2].lowercase(Locale.ROOT).trimEnd('.')
-                val currency = currencyByToken[unit] ?: unit.uppercase(Locale.ROOT)
+                val num = IndianMultilingualNormalizer.parseScaledIndianNumber(
+                    m.groupValues[1],
+                    m.groupValues[2].takeIf { it.isNotBlank() },
+                )
+                val sym = m.groupValues[3].lowercase(Locale.ROOT).trimEnd('.')
+                val currency = currencyByToken[sym] ?: sym.uppercase(Locale.ROOT)
                 num?.let { AmountConstraint(exact = it, currency = currency) }
+            }
+        },
+        { q ->
+            standaloneScaledInrRegex.find(q)?.let { m ->
+                val num = IndianMultilingualNormalizer.parseScaledIndianNumber(m.groupValues[1], m.groupValues[2])
+                num?.let { AmountConstraint(exact = it, currency = "INR") }
             }
         },
     )
@@ -304,7 +334,7 @@ object QueryParser {
 
     private fun extractCategoryHints(normalized: String): Set<SmartCategory> {
         val hints = LinkedHashSet<SmartCategory>()
-        val tokens = normalized.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotBlank() }.toSet()
+        val tokens = normalized.split(tokenSplitRegex).filter { it.isNotBlank() }.toSet()
         for ((category, keywords) in categoryKeywordMap) {
             if (tokens.any { it in keywords }) {
                 hints.add(category)
@@ -318,15 +348,15 @@ object QueryParser {
         exactIds: List<String>,
         amount: AmountConstraint?,
     ): List<String> {
-        val terms = LinkedHashSet<String>()
-        normalized
-            .split(Regex("""[^\p{L}\p{N}]+"""))
+        val baseTerms = normalized
+            .split(tokenSplitRegex)
             .map { it.trim() }
             .filter { it.length >= 2 && it !in stopWords }
-            .forEach { terms.add(it) }
+        val terms = LinkedHashSet<String>()
+        terms.addAll(IndianMultilingualNormalizer.expandSearchTokens(baseTerms.joinToString(" ")))
 
         exactIds.forEach { id ->
-            id.split(Regex("""[^\p{L}\p{N}]+"""))
+            id.split(tokenSplitRegex)
                 .filter { it.length >= 2 }
                 .forEach { terms.add(it.lowercase(Locale.ROOT)) }
         }
@@ -342,19 +372,19 @@ object QueryParser {
     private fun buildFtsQuery(lexicalTerms: List<String>, exactIds: List<String>): String {
         val ftsTokens = LinkedHashSet<String>()
         exactIds.forEach { id ->
-            id.split(Regex("""[^\p{L}\p{N}]+"""))
+            id.split(tokenSplitRegex)
                 .map { it.lowercase(Locale.ROOT) }
                 .filter { it.length >= 2 }
                 .forEach { ftsTokens.add(it) }
         }
         lexicalTerms.forEach { token ->
-            if (token.length >= 3 && token.all { it.isLetterOrDigit() }) {
+            if (token.length >= 3 && token.all { it.isLetterOrDigit() && it.code < 128 }) {
                 ftsTokens.add("$token*")
             } else if (token.length >= 2) {
                 ftsTokens.add(token)
             }
         }
-        return ftsTokens.take(16).joinToString(" OR ")
+        return ftsTokens.take(20).joinToString(" OR ")
     }
 
     private fun detectCurrency(normalized: String): String? = when {
@@ -373,6 +403,11 @@ object QueryParser {
         "inr" to "INR",
         "rupee" to "INR",
         "rupees" to "INR",
+        "rupaye" to "INR",
+        "रुपये" to "INR",
+        "रुपया" to "INR",
+        "taka" to "INR",
+        "টাকা" to "INR",
         "$" to "USD",
         "usd" to "USD",
         "dollar" to "USD",

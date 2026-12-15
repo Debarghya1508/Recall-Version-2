@@ -30,6 +30,8 @@ object OcrTextNormalizer {
 
     fun containsDevanagari(text: String): Boolean = text.any { ch -> ch in '\u0900'..'\u097F' }
 
+    fun containsBengali(text: String): Boolean = text.any { ch -> ch in '\u0980'..'\u09FF' }
+
     fun countWords(text: String): Int {
         if (text.isBlank()) return 0
         return text.trim().split(Regex("""\s+""")).count { it.isNotBlank() }

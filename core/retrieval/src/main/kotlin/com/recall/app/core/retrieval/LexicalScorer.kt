@@ -1,5 +1,6 @@
 package com.recall.app.core.retrieval
 
+import com.recall.app.core.ai.IndianMultilingualNormalizer
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ln
@@ -139,22 +140,41 @@ object LexicalScorer {
 
     private fun countTerms(text: String): Map<String, Int> {
         if (text.isBlank()) return emptyMap()
+        val norm = IndianMultilingualNormalizer.normalizeRegionalDigits(text)
         val counts = HashMap<String, Int>()
+        val extracted = mutableListOf<String>()
         var tokenStart = -1
-        for (i in text.indices) {
-            if (Character.isLetterOrDigit(text[i])) {
+        for (i in norm.indices) {
+            if (isWordTokenChar(norm[i])) {
                 if (tokenStart < 0) tokenStart = i
             } else if (tokenStart >= 0) {
-                val token = text.substring(tokenStart, i).lowercase(Locale.ROOT)
+                val token = norm.substring(tokenStart, i).lowercase(Locale.ROOT)
                 counts[token] = (counts[token] ?: 0) + 1
+                extracted.add(token)
                 tokenStart = -1
             }
         }
         if (tokenStart >= 0) {
-            val token = text.substring(tokenStart).lowercase(Locale.ROOT)
+            val token = norm.substring(tokenStart).lowercase(Locale.ROOT)
             counts[token] = (counts[token] ?: 0) + 1
+            extracted.add(token)
         }
+        val baseSet = extracted.toSet()
+        IndianMultilingualNormalizer.expandSearchTokens(extracted.joinToString(" "), maxExtraTokens = 24)
+            .forEach { expanded ->
+                if (expanded !in baseSet) {
+                    counts[expanded] = (counts[expanded] ?: 0) + 1
+                }
+            }
         return counts
+    }
+
+    private fun isWordTokenChar(ch: Char): Boolean {
+        if (Character.isLetterOrDigit(ch)) return true
+        val t = Character.getType(ch)
+        return t == Character.NON_SPACING_MARK.toInt() ||
+            t == Character.COMBINING_SPACING_MARK.toInt() ||
+            t == Character.ENCLOSING_MARK.toInt()
     }
 
     private class TokenizedDoc(

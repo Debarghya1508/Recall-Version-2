@@ -218,14 +218,17 @@ private object ContactUrlExtractor {
 }
 
 private object IdentifierAmountExtractor {
-    private val pnrPattern = Regex("""\bpnr\s*[:#-]?\s*([A-Z0-9]{6,10})\b""", RegexOption.IGNORE_CASE)
+    private val pnrPattern = Regex(
+        """(?:pnr|पीएनआर|पी\.एन\.आर\.|পিএনআর)\s*[:#-]?\s*([A-Z0-9]{6,10})\b""",
+        RegexOption.IGNORE_CASE,
+    )
     private val bookingRefPattern = Regex(
         """\b(?:booking\s*ref|ref\s*code)\s*[:#-]?\s*([A-Z0-9]{6})\b""",
         RegexOption.IGNORE_CASE,
     )
     private val txnPattern = Regex(
-        """\b(?:utr|txn\s*id|transaction\s*id|upi\s*ref(?:\s*no)?|""" +
-            """ref\s*no|order\s*id|payment\s*id)\s*[:#-]?\s*([A-Z0-9-]{8,24})\b""",
+        """(?:utr|txn\s*id|transaction\s*id|upi\s*ref(?:\s*no)?|""" +
+            """ref\s*no|order\s*id|payment\s*id|यूटीआर|लेनदेन(?:\s*संख्या)?)\s*[:#-]?\s*([A-Z0-9-]{8,24})\b""",
         RegexOption.IGNORE_CASE,
     )
     private val standalone12DigitUtr = Regex("""\b\d{12}\b""")
@@ -237,16 +240,23 @@ private object IdentifierAmountExtractor {
         """\b(?:bluedart|delhivery|fedex|ekart|india\s*post|shipped|courier)\b""",
         RegexOption.IGNORE_CASE,
     )
+    private const val INDIAN_UNIT_GROUP =
+        """(lakh|lac|lakhs|crore|cr|hazaar|hajar|k|लाख|करोड़|हज़ार|লক্ষ|কোটি|হাজার)"""
+    private const val INR_WORDS_GROUP = """(rupees|rupee|rupaye|taka|inr|usd|eur|रुपये|रुपया|টাকা)"""
     private val amountPrefixRegex = Regex(
-        """(₹|\$|€|rs\.?|inr|usd|eur)\s*(\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)""",
+        """(₹|\$|€|rs\.?|inr|usd|eur)\s*(\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)""" +
+            """(?:\s*$INDIAN_UNIT_GROUP)?""",
         RegexOption.IGNORE_CASE,
     )
     private val amountSuffixRegex = Regex(
-        """\b(\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*(rupees|inr|usd|eur)\b""",
+        """\b(\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)\s*""" +
+            """(?:$INDIAN_UNIT_GROUP\s+)?$INR_WORDS_GROUP""",
         RegexOption.IGNORE_CASE,
     )
-    private val amountBoostRegex =
-        Regex("""\b(?:total|paid|fare|price|amount|bill|fee|stipend)\b""", RegexOption.IGNORE_CASE)
+    private val amountBoostRegex = Regex(
+        """\b(?:total|paid|fare|price|amount|bill|fee|stipend|कुल|राशि|টাকা|মোট)\b""",
+        RegexOption.IGNORE_CASE,
+    )
     private val labeledAmountFallbackRegex = Regex(
         """\b(?:amount(?:\s+paid)?|total(?:\s+fare|\s+paid)?|fare|paid|price|bill|fee|stipend)""" +
             """\s*[:\-]\s*(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,2})?|\d+(?:\.\d{2}))\b""",
@@ -260,32 +270,35 @@ private object IdentifierAmountExtractor {
         bounds: NormalizedRect?,
         out: MutableList<ExtractedEntity>,
     ) {
-        extractPnrs(screenshotId, line, blockId, bounds, out)
-        extractTxnIds(screenshotId, line, blockId, bounds, out)
-        extractTrackingIds(screenshotId, line, blockId, bounds, out)
-        extractAmounts(screenshotId, line, blockId, bounds, out)
+        val normLine = IndianMultilingualNormalizer.normalizeRegionalDigits(line)
+        extractPnrs(screenshotId, normLine, line, blockId, bounds, out)
+        extractTxnIds(screenshotId, normLine, line, blockId, bounds, out)
+        extractTrackingIds(screenshotId, normLine, blockId, bounds, out)
+        extractAmounts(screenshotId, normLine, line, blockId, bounds, out)
     }
 
     private fun extractPnrs(
         screenshotId: String,
-        line: String,
+        normLine: String,
+        rawLine: String,
         blockId: String?,
         bounds: NormalizedRect?,
         out: MutableList<ExtractedEntity>,
     ) {
-        val matches = pnrPattern.findAll(line).toList() + bookingRefPattern.findAll(line).toList()
+        val matches = pnrPattern.findAll(normLine).toList() + bookingRefPattern.findAll(normLine).toList()
         for (match in matches) {
             val code = match.groupValues[1].uppercase(Locale.ROOT)
             val isIrctc = code.length == 10 && code.all { it.isDigit() }
             val isAirline = code.length == 6 && code.any { it.isLetter() }
             if (isIrctc || isAirline) {
+                val rawGroup = match.groups[1]?.let { rawLine.substring(it.range.first, it.range.last + 1) } ?: code
                 out.add(
                     ExtractedEntity(
                         id = EntityIdFactory.make(screenshotId, EntityType.PNR, code, blockId),
                         screenshotId = screenshotId,
                         blockId = blockId,
                         type = EntityType.PNR,
-                        rawValue = code,
+                        rawValue = rawGroup,
                         normalizedValue = code,
                         confidence = ConfidenceLevel.HIGH,
                         bounds = bounds,
@@ -297,38 +310,42 @@ private object IdentifierAmountExtractor {
 
     private fun extractTxnIds(
         screenshotId: String,
-        line: String,
+        normLine: String,
+        rawLine: String,
         blockId: String?,
         bounds: NormalizedRect?,
         out: MutableList<ExtractedEntity>,
     ) {
         var foundAnchored = false
-        txnPattern.findAll(line).forEach { match ->
+        txnPattern.findAll(normLine).forEach { match ->
             foundAnchored = true
             val code = match.groupValues[1].uppercase(Locale.ROOT)
+            val rawGroup = match.groups[1]?.let { rawLine.substring(it.range.first, it.range.last + 1) }
+                ?: match.groupValues[1]
             out.add(
                 ExtractedEntity(
                     id = EntityIdFactory.make(screenshotId, EntityType.TXN_ID, code, blockId),
                     screenshotId = screenshotId,
                     blockId = blockId,
                     type = EntityType.TXN_ID,
-                    rawValue = match.groupValues[1],
+                    rawValue = rawGroup,
                     normalizedValue = code,
                     confidence = ConfidenceLevel.HIGH,
                     bounds = bounds,
                 ),
             )
         }
-        if (!foundAnchored && line.contains("upi", ignoreCase = true)) {
-            standalone12DigitUtr.findAll(line).forEach { match ->
+        if (!foundAnchored && normLine.contains("upi", ignoreCase = true)) {
+            standalone12DigitUtr.findAll(normLine).forEach { match ->
                 val code = match.value
+                val rawSlice = rawLine.substring(match.range.first, match.range.last + 1)
                 out.add(
                     ExtractedEntity(
                         id = EntityIdFactory.make(screenshotId, EntityType.TXN_ID, code, blockId),
                         screenshotId = screenshotId,
                         blockId = blockId,
                         type = EntityType.TXN_ID,
-                        rawValue = code,
+                        rawValue = rawSlice,
                         normalizedValue = code,
                         confidence = ConfidenceLevel.MEDIUM,
                         bounds = bounds,
@@ -363,113 +380,145 @@ private object IdentifierAmountExtractor {
         }
     }
 
+    private data class AmountEmitCtx(
+        val screenshotId: String,
+        val blockId: String?,
+        val bounds: NormalizedRect?,
+        val out: MutableList<ExtractedEntity>,
+    )
+
     private fun extractAmounts(
         screenshotId: String,
-        line: String,
+        normLine: String,
+        rawLine: String,
         blockId: String?,
         bounds: NormalizedRect?,
         out: MutableList<ExtractedEntity>,
     ) {
-        val hasContext = amountBoostRegex.containsMatchIn(line)
-        var foundExplicitCurrency = false
-        amountPrefixRegex.findAll(line).forEach { match ->
-            foundExplicitCurrency = true
+        val ctx = AmountEmitCtx(screenshotId, blockId, bounds, out)
+        val hasContext = amountBoostRegex.containsMatchIn(normLine)
+        val foundPrefix = extractPrefixAmounts(ctx, normLine, rawLine, hasContext)
+        val foundSuffix = extractSuffixAmounts(ctx, normLine, rawLine, hasContext)
+        if (!foundPrefix && !foundSuffix) {
+            extractFallbackAmounts(ctx, normLine, rawLine)
+        }
+    }
+
+    private fun extractPrefixAmounts(
+        ctx: AmountEmitCtx,
+        normLine: String,
+        rawLine: String,
+        hasContext: Boolean,
+    ): Boolean {
+        var found = false
+        amountPrefixRegex.findAll(normLine).forEach { match ->
+            found = true
             val currency = normalizeCurrency(match.groupValues[1])
-            val value = match.groupValues[2].replace(",", "").toDoubleOrNull()
+            val value = IndianMultilingualNormalizer.parseScaledIndianNumber(
+                rawDigits = match.groupValues[2],
+                unitToken = match.groupValues[3].takeIf { it.isNotBlank() },
+            )
             if (value != null && value > 0.0) {
-                val norm = "$currency:${formatAmount(value)}"
-                out.add(
-                    ExtractedEntity(
-                        id = EntityIdFactory.make(screenshotId, EntityType.AMOUNT, norm, blockId),
-                        screenshotId = screenshotId,
-                        blockId = blockId,
-                        type = EntityType.AMOUNT,
-                        rawValue = match.value.trim(),
-                        normalizedValue = norm,
-                        numericValue = value,
-                        currency = currency,
-                        confidence = if (hasContext || match.groupValues[1].contains("₹")) {
-                            ConfidenceLevel.HIGH
-                        } else {
-                            ConfidenceLevel.MEDIUM
-                        },
-                        bounds = bounds,
-                    ),
-                )
-            }
-        }
-        amountSuffixRegex.findAll(line).forEach { match ->
-            foundExplicitCurrency = true
-            val value = match.groupValues[1].replace(",", "").toDoubleOrNull()
-            val currency = normalizeCurrency(match.groupValues[2])
-            if (value != null && value > 0.0) {
-                val norm = "$currency:${formatAmount(value)}"
-                out.add(
-                    ExtractedEntity(
-                        id = EntityIdFactory.make(screenshotId, EntityType.AMOUNT, norm, blockId),
-                        screenshotId = screenshotId,
-                        blockId = blockId,
-                        type = EntityType.AMOUNT,
-                        rawValue = match.value.trim(),
-                        normalizedValue = norm,
-                        numericValue = value,
-                        currency = currency,
-                        confidence = if (hasContext) ConfidenceLevel.HIGH else ConfidenceLevel.MEDIUM,
-                        bounds = bounds,
-                    ),
-                )
-            }
-        }
-        if (!foundExplicitCurrency) {
-            labeledAmountFallbackRegex.findAll(line).forEach { match ->
-                val value = match.groupValues[1].replace(",", "").toDoubleOrNull()
-                if (value != null && value > 0.0) {
-                    val norm = "INR:${formatAmount(value)}"
-                    out.add(
-                        ExtractedEntity(
-                            id = EntityIdFactory.make(screenshotId, EntityType.AMOUNT, norm, blockId),
-                            screenshotId = screenshotId,
-                            blockId = blockId,
-                            type = EntityType.AMOUNT,
-                            rawValue = match.groupValues[1].trim(),
-                            normalizedValue = norm,
-                            numericValue = value,
-                            currency = "INR",
-                            confidence = ConfidenceLevel.MEDIUM,
-                            bounds = bounds,
-                        ),
-                    )
+                val rawSlice = rawLine.substring(match.range.first, match.range.last + 1).trim()
+                val conf = if (hasContext || match.groupValues[1].contains("₹")) {
+                    ConfidenceLevel.HIGH
+                } else {
+                    ConfidenceLevel.MEDIUM
                 }
+                emitAmountEntity(ctx, rawSlice, currency, value, conf)
+            }
+        }
+        return found
+    }
+
+    private fun extractSuffixAmounts(
+        ctx: AmountEmitCtx,
+        normLine: String,
+        rawLine: String,
+        hasContext: Boolean,
+    ): Boolean {
+        var found = false
+        amountSuffixRegex.findAll(normLine).forEach { match ->
+            found = true
+            val value = IndianMultilingualNormalizer.parseScaledIndianNumber(
+                rawDigits = match.groupValues[1],
+                unitToken = match.groupValues[2].takeIf { it.isNotBlank() },
+            )
+            val currency = normalizeCurrency(match.groupValues[3])
+            if (value != null && value > 0.0) {
+                val rawSlice = rawLine.substring(match.range.first, match.range.last + 1).trim()
+                val conf = if (hasContext) ConfidenceLevel.HIGH else ConfidenceLevel.MEDIUM
+                emitAmountEntity(ctx, rawSlice, currency, value, conf)
+            }
+        }
+        return found
+    }
+
+    private fun extractFallbackAmounts(ctx: AmountEmitCtx, normLine: String, rawLine: String) {
+        labeledAmountFallbackRegex.findAll(normLine).forEach { match ->
+            val value = match.groupValues[1].replace(",", "").toDoubleOrNull()
+            if (value != null && value > 0.0) {
+                val rawSlice = match.groups[1]?.let { rawLine.substring(it.range.first, it.range.last + 1) }
+                    ?: match.groupValues[1]
+                emitAmountEntity(ctx, rawSlice.trim(), "INR", value, ConfidenceLevel.MEDIUM)
             }
         }
     }
 
-    private fun normalizeCurrency(raw: String): String = when (raw.lowercase(Locale.ROOT).trimEnd('.')) {
-        "₹", "rs", "inr", "rupees" -> "INR"
-        "$", "usd" -> "USD"
-        "€", "eur" -> "EUR"
-        else -> raw.uppercase(Locale.ROOT)
+    private fun emitAmountEntity(
+        ctx: AmountEmitCtx,
+        rawValue: String,
+        currency: String,
+        value: Double,
+        confidence: ConfidenceLevel,
+    ) {
+        val norm = "$currency:${formatAmount(value)}"
+        ctx.out.add(
+            ExtractedEntity(
+                id = EntityIdFactory.make(ctx.screenshotId, EntityType.AMOUNT, norm, ctx.blockId),
+                screenshotId = ctx.screenshotId,
+                blockId = ctx.blockId,
+                type = EntityType.AMOUNT,
+                rawValue = rawValue,
+                normalizedValue = norm,
+                numericValue = value,
+                currency = currency,
+                confidence = confidence,
+                bounds = ctx.bounds,
+            ),
+        )
     }
-
-    private fun formatAmount(value: Double): String =
-        if (value == value.toLong().toDouble()) value.toLong().toString() else String.format(Locale.ROOT, "%.2f", value)
 }
+
+private fun normalizeCurrency(raw: String): String = when (raw.lowercase(Locale.ROOT).trimEnd('.')) {
+    "₹", "rs", "inr", "rupees", "rupee", "rupaye", "रुपये", "रुपया", "taka", "টাকা" -> "INR"
+    "$", "usd" -> "USD"
+    "€", "eur" -> "EUR"
+    else -> raw.uppercase(Locale.ROOT)
+}
+
+private fun formatAmount(value: Double): String =
+    if (value == value.toLong().toDouble()) value.toLong().toString() else String.format(Locale.ROOT, "%.2f", value)
 
 private object DateDeadlineExtractor {
     private val isoDateRegex = Regex("""\b(20\d{2})-(\d{2})-(\d{2})\b""")
     private val dmyDateRegex = Regex("""\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b""")
     private const val MONTH_WORDS =
         "january|jan|february|feb|march|mar|april|apr|may|june|jun|" +
-            "july|jul|august|aug|september|sep|sept|october|oct|november|nov|december|dec"
+            "july|jul|august|aug|september|sep|sept|october|oct|november|nov|december|dec|" +
+            "जनवरी|फरवरी|फ़रवरी|मार्च|अप्रैल|मई|जून|जुलाई|अगस्त|सितंबर|सितम्बर|" +
+            "अक्टूबर|अक्तूबर|नवंबर|नवम्बर|दिसंबर|दिसम्बर|জানুয়ারি|জানুয়ারী|ফেব্রুয়ারি|ফেব্রুয়ারী|" +
+            "মার্চ|এপ্রিল|মে|জুন|জুলাই|আগস্ট|আগষ্ট|সেপ্টেম্বর|অক্টোবর|নভেম্বর|ডিসেম্বর"
     private val namedDateRegex = Regex(
-        """\b(?:(\d{1,2})(?:st|nd|rd|th)?\s+($MONTH_WORDS)|""" +
-            """($MONTH_WORDS)\s+(\d{1,2})(?:st|nd|rd|th)?)(?:,?\s+(20\d{2}))?\b""",
+        """(?:(\d{1,2})(?:st|nd|rd|th)?\s+($MONTH_WORDS)|""" +
+            """($MONTH_WORDS)\s+(\d{1,2})(?:st|nd|rd|th)?)(?:,?\s+(20\d{2}))?""",
         RegexOption.IGNORE_CASE,
     )
     private val timeRegex = Regex("""\b(\d{1,2}):(\d{2})\s*(am|pm)?\b""", RegexOption.IGNORE_CASE)
     private val deadlineCueRegex = Regex(
-        """\b(?:last\s+date|deadline|apply\s+by|apply\s+before|""" +
-            """due(?:\s+date)?|expires?|valid\s+till|departure|check-in|boarding)\b""",
+        """(?:last\s+date|deadline|apply\s+by|apply\s+before|""" +
+            """due(?:\s+date)?|expires?|valid\s+till|departure|check-in|boarding|""" +
+            """अंतिम\s+तिथि|आखिरी\s+तारीख|শেষ\s+তারিখ)""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -495,39 +544,42 @@ private object DateDeadlineExtractor {
         bounds: NormalizedRect?,
         out: MutableList<ExtractedEntity>,
     ) {
-        val isDeadline = deadlineCueRegex.containsMatchIn(line)
+        val normLine = IndianMultilingualNormalizer.normalizeRegionalDigits(line)
+        val isDeadline = deadlineCueRegex.containsMatchIn(normLine)
         val type = if (isDeadline) EntityType.DEADLINE else EntityType.DATE_TIME
-        val parsedTime = extractTime(line)
+        val parsedTime = extractTime(normLine)
         val zone = ZoneId.systemDefault()
 
         val ctx = DateEmitCtx(screenshotId, blockId, bounds, parsedTime, zone, type, out)
 
-        isoDateRegex.findAll(line).forEach { match ->
+        isoDateRegex.findAll(normLine).forEach { match ->
             val date = safeDate(
                 year = match.groupValues[1].toInt(),
                 month = match.groupValues[2].toInt(),
                 day = match.groupValues[3].toInt(),
             )
-            date?.let { emitDate(ctx, match.value, it, ConfidenceLevel.HIGH) }
+            val rawSlice = line.substring(match.range.first, match.range.last + 1)
+            date?.let { emitDate(ctx, rawSlice, it, ConfidenceLevel.HIGH) }
         }
-        dmyDateRegex.findAll(line).forEach { match ->
-            val date = safeDate(
-                year = match.groupValues[3].toInt(),
-                month = match.groupValues[2].toInt(),
-                day = match.groupValues[1].toInt(),
-            )
-            date?.let { emitDate(ctx, match.value, it, ConfidenceLevel.HIGH) }
+        dmyDateRegex.findAll(normLine).forEach { match ->
+            val p1 = match.groupValues[1].toInt()
+            val p2 = match.groupValues[2].toInt()
+            val year = match.groupValues[3].toInt()
+            val resolution = IndianMultilingualNormalizer.disambiguateSlashDate(p1, p2, year)
+            val rawSlice = line.substring(match.range.first, match.range.last + 1)
+            resolution?.let { emitDate(ctx, rawSlice, it.date, it.confidence) }
         }
-        namedDateRegex.findAll(line).forEach { match ->
+        namedDateRegex.findAll(normLine).forEach { match ->
             val dayStr = match.groupValues[1].ifBlank { match.groupValues[4] }
             val monthStr = match.groupValues[2].ifBlank { match.groupValues[3] }.lowercase(Locale.ROOT)
             val year = match.groupValues[5].toIntOrNull() ?: LocalDate.now(zone).year
-            val month = monthMap[monthStr]
+            val month = monthMap[monthStr] ?: IndianMultilingualNormalizer.parseRegionalMonth(monthStr)
             val day = dayStr.toIntOrNull()
             if (month != null && day != null) {
                 val date = safeDate(year, month.value, day)
                 val conf = if (match.groupValues[5].isNotBlank()) ConfidenceLevel.HIGH else ConfidenceLevel.MEDIUM
-                date?.let { emitDate(ctx, match.value.trim(), it, conf) }
+                val rawSlice = line.substring(match.range.first, match.range.last + 1).trim()
+                date?.let { emitDate(ctx, rawSlice, it, conf) }
             }
         }
     }
