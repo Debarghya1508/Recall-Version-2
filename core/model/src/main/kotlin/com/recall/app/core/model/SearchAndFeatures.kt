@@ -109,6 +109,8 @@ data class QaEvidence(
     val blockId: String?,
     val snippet: String,
     val extractedValue: String? = null,
+    val pageNumber: Int = 1,
+    val claimId: String? = null,
 )
 
 data class QaResponse(
@@ -119,6 +121,13 @@ data class QaResponse(
     val intent: QaIntent = QaIntent.FALLBACK_SEARCH,
     val explanation: String? = null,
     val evidenceList: List<QaEvidence> = emptyList(),
+    val capabilityTier: RagCapabilityTier = RagCapabilityTier.ESSENTIAL,
+    val verifiedClaims: List<VerifiedClaim> = emptyList(),
+    val conflicts: List<EvidenceConflict> = emptyList(),
+    val abstained: Boolean = fallbackOnly,
+    val reasoningSteps: List<String> = emptyList(),
+    val resolvedQuestion: String? = null,
+    val promptInjectionsNeutralized: Int = 0,
 )
 
 data class ReminderSchedule(

@@ -13,6 +13,7 @@ import com.recall.app.core.common.RecallLogger
 import com.recall.app.core.common.TimeProvider
 import com.recall.app.core.model.AppError
 import com.recall.app.core.model.AppResult
+import com.recall.app.core.model.LocalGenerationProvider
 import com.recall.app.core.model.OcrBlock
 import com.recall.app.core.model.OcrDocument
 import com.recall.app.core.model.OcrScript
@@ -160,4 +161,8 @@ abstract class AiModule {
     @Binds
     @Singleton
     abstract fun bindVisionEmbeddingProvider(impl: LiteRtClipDualEncoder): VisionEmbeddingProvider
+
+    @Binds
+    @Singleton
+    abstract fun bindLocalGenerationProvider(impl: TieredLocalGenerationProvider): LocalGenerationProvider
 }

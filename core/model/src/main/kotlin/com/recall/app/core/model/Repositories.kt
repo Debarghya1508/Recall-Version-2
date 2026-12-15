@@ -50,6 +50,12 @@ interface SearchRepository {
 
 interface AskRecallEngine {
     suspend fun answer(question: String, includeSensitive: Boolean): AppResult<QaResponse>
+
+    suspend fun answerConversational(
+        question: String,
+        history: List<ConversationTurnContext>,
+        includeSensitive: Boolean,
+    ): AppResult<QaResponse> = answer(question, includeSensitive)
 }
 
 interface CollectionRepository {

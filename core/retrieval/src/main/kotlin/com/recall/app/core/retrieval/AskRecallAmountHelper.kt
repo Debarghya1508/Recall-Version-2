@@ -5,7 +5,9 @@ import com.recall.app.core.database.entity.ExtractedEntityRow
 import com.recall.app.core.model.ConfidenceLevel
 import com.recall.app.core.model.EntityType
 import com.recall.app.core.model.QaEvidence
+import com.recall.app.core.model.SanitizedEvidenceBlock
 import com.recall.app.core.model.SearchResultItem
+import java.math.BigDecimal
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
@@ -103,7 +105,10 @@ internal class AskRecallAmountHelper {
 
         val grouped = dedupedEntries.groupBy { it.second.currencySymbol }
         val formatted = grouped.entries.joinToString(" + ") { (symbol, items) ->
-            formatCurrency(symbol, items.sumOf { it.second.numericValue })
+            val sumBd = items.fold(BigDecimal.ZERO) { acc, (_, money) ->
+                acc.add(BigDecimal.valueOf(money.numericValue))
+            }
+            formatCurrency(symbol, sumBd.toDouble())
         }
         val minConf = if (dedupedEntries.any { it.second.confidence == ConfidenceLevel.LOW }) {
             ConfidenceLevel.MEDIUM
@@ -259,6 +264,23 @@ internal class AskRecallAmountHelper {
             hasInternalTie = hasInternalTie,
             tiedCandidates = distinctAtTopScore,
         )
+    }
+
+    internal fun extractPrimaryAmount(
+        screenshotId: String,
+        blocks: List<SanitizedEvidenceBlock>,
+        entities: List<ExtractedEntityRow>,
+        fallbackSnippet: String?,
+    ): ParsedMoneyEntity? {
+        val searchBlocks = blocks.mapIndexed { idx, block ->
+            SearchBlockRow(
+                id = block.blockId ?: "sanitized_${screenshotId}_$idx",
+                screenshotId = screenshotId,
+                blockIndex = idx,
+                text = block.safeText,
+            )
+        }
+        return selectPrimaryAmountForScreenshot(screenshotId, searchBlocks, entities, fallbackSnippet).primary
     }
 
     private fun scoreAnchor(blockText: String): Int {

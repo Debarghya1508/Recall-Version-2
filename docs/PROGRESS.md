@@ -1,6 +1,6 @@
 # Project Progress Log — Recall
 
-> **Current Phase:** Phase 18 Complete -> Entering Phase 19 Recall Intelligence: Advanced Local RAG (`feat/recall-2.0`, base `6218834`)  
+> **Current Phase:** Phase 19 Complete -> Entering Phase 20 Recall Brain: Personal Knowledge Graph 3.0 (`feat/recall-2.0`, base `6218834`)  
 > **Last Updated:** 2026-12-15  
 > **Workspace:** `c:\Users\rikde\Desktop\recall v2`  
 > **GitHub Remote:** `https://github.com/Debarghya1508/Recall-Version-2`
@@ -30,7 +30,22 @@
 | **Phase 16** | Recall Core: Persistent Memory Infrastructure | **Completed** | Unified `MemoryItem` + Room `MIGRATION_2_3`, checksummed versioned binary `PersistentQuantizedVectorEngine` + `VectorIndexUpdater`, `LiteRtTextEmbedder` mutex, 9-stage durable pipeline + pause/resume/thermal/debounce, `124` unit tests (`60` suites) + `9/9` physical `CPH2737` androidTests; [QUALIFICATION_PERSISTENT_INDEX.md](QUALIFICATION_PERSISTENT_INDEX.md) |
 | **Phase 17** | Recall Vision: True Multimodal Intelligence | **Completed** | Audited optional `VisionEmbeddingProvider` + `ModelLicenseRegistry`, isolated multimodal vector RRF fusion, `DominantColorAnalyzer` dark/light bg + visual attr search, `DocumentLayoutAnalyzer` (7 layouts + provenance), `BreakIterator` Unicode-safe `TextChunker`, Room `MIGRATION_3_4` (`4.json`), `133` unit tests (`62` suites) + `10/10` physical `CPH2737` androidTests; [QUALIFICATION_MULTIMODAL_VISION.md](QUALIFICATION_MULTIMODAL_VISION.md) |
 | **Phase 18** | Multilingual Intelligence Engine | **Completed** | Script router (`BENGALI`/`DEVANAGARI`/`LATIN` honest status + SPI), `\p{M}` Indic tokenization fix, Devanagari/Bengali->Roman transliteration & bilingual query/FTS bridge, Indian lakh/crore/numeral/month/ambiguous-date normalization (`rawValue` preserved), `140` unit tests (`64` suites) + `10/10` physical `CPH2737` androidTests; [QUALIFICATION_MULTILINGUAL.md](QUALIFICATION_MULTILINGUAL.md) |
-| **Phase 19** | Recall Intelligence: Advanced Local RAG | **Next** | Modular RAG orchestrator, bounded reasoning state machine, prompt-injection sanitization, claim-level citations, 3-tier `LocalGenerationProvider` |
+| **Phase 19** | Recall Intelligence: Advanced Local RAG | **Completed** | Modular RAG contracts, bounded retrieval loop (`2` steps, `1500 ms` deadline), `PromptInjectionSanitizer`, `BigDecimal` multi-doc comparison & `contentDateMs` latest-value synthesis, `DefaultCitationValidator`, 3-tier `TieredLocalGenerationProvider`, lock-state conversation wipe, `153` unit tests (`66` suites) + `10/10` physical `CPH2737` androidTests; [QUALIFICATION_LOCAL_RAG.md](QUALIFICATION_LOCAL_RAG.md) |
+| **Phase 20** | Recall Brain: Personal Knowledge Graph 3.0 | **Next** | Typed temporal knowledge graph nodes/edges, conservative entity resolution, incremental neighborhood updates, rejected-edge persistence, viewport culling |
+
+---
+
+## 1D. Recall 2.0 Phase 19 Verification Results (`ADR-034`, Observed)
+
+- **Capabilities Implemented:**
+  - **Modular Bounded RAG Contracts (`:core:model`, `:core:retrieval`):** Added [RagModels.kt](../core/model/src/main/kotlin/com/recall/app/core/model/RagModels.kt), extended `QaEvidence`/`QaResponse`/`AskRecallEngine` cleanly, and implemented [RagPipelineStages.kt](../core/retrieval/src/main/kotlin/com/recall/app/core/retrieval/RagPipelineStages.kt) (`DefaultConversationContextResolver`, `DefaultQueryDecomposer`, `DefaultCitationValidator`), [BoundedEvidenceRetriever.kt](../core/retrieval/src/main/kotlin/com/recall/app/core/retrieval/BoundedEvidenceRetriever.kt), [RagMultiDocSynthesizer.kt](../core/retrieval/src/main/kotlin/com/recall/app/core/retrieval/RagMultiDocSynthesizer.kt), and updated [AskRecallEngineImpl.kt](../core/retrieval/src/main/kotlin/com/recall/app/core/retrieval/AskRecallEngineImpl.kt) + `BigDecimal` financial sums in [AskRecallAmountHelper.kt](../core/retrieval/src/main/kotlin/com/recall/app/core/retrieval/AskRecallAmountHelper.kt).
+  - **Prompt Security & 3-Tier Local Generation (`:core:ai`):** Created [PromptInjectionSanitizer.kt](../core/ai/src/main/kotlin/com/recall/app/core/ai/PromptInjectionSanitizer.kt) and [TieredLocalGenerationProvider.kt](../core/ai/src/main/kotlin/com/recall/app/core/ai/TieredLocalGenerationProvider.kt) (`ESSENTIAL` / `ENHANCED` / commercial SPDX-gated external `ADVANCED` pack slot).
+  - **Conversational Privacy & Citation UI (`:feature:ask`):** Wired `AppLockManager.isLocked` into [AskRecallViewModel.kt](../feature/ask/src/main/kotlin/com/recall/app/feature/ask/AskRecallViewModel.kt) to cancel active generation and wipe threads/responses on lock; updated [AskRecallScreen.kt](../feature/ask/src/main/kotlin/com/recall/app/feature/ask/AskRecallScreen.kt) with interactive cancellation, tier metadata, resolved context hint, conflict banners, and page-aware lens citations.
+- **Automated Verification (`.\gradlew.bat ktlintCheck detekt :core:model:test testDebugUnitTest :app:bundleRelease lintDebug --no-daemon` -> `BUILD SUCCESSFUL` in `3m 46s`):**
+  - **`153` unit & Robolectric tests across `66` suites (`0` failures, `0` skipped, `0` errors)** — including `PromptInjectionSanitizerAndGenerationTest` (`5/5`), `ModularRagEngineTest` (`7/7`), and `AskRecallViewModelTest` (`2/2`).
+  - **Physical `OPPO CPH2737` (`arm64-v8a`, Android 16) Instrumentation Gate (`10/10` passed, `0` failures, `0` skipped):** `:core:database` `7/7`, `:core:ai` `2/2`, `:core:retrieval` `1/1` (post-cooldown standalone verification; transient `Thermal Status: 1` `1691 ms` / `1979 ms` spikes recorded honestly in [QUALIFICATION_LOCAL_RAG.md](QUALIFICATION_LOCAL_RAG.md)).
+  - **Release `.aab` & Manifest Audit:** `app-release.aab` = `86,674,078` bytes (`~82.66 MiB`), **0** forbidden network/alarm permissions.
+  - **Honest Blockers Recorded:** Python `ml-eval/rag_benchmark.py` execution is `Blocked (ENV-002)`; `ADVANCED` generative weights remain an unbundled external optional slot.
 
 ---
 

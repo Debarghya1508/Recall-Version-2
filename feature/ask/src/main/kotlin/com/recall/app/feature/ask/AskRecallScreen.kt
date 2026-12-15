@@ -47,6 +47,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -69,6 +70,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.recall.app.core.model.CategorySpendBreakdown
 import com.recall.app.core.model.QaEvidence
 import com.recall.app.core.model.QaResponse
+import com.recall.app.core.model.RagCapabilityTier
 import com.recall.app.core.model.SearchResultItem
 import com.recall.app.core.model.SpendAnalyticsSummary
 import com.recall.app.core.ui.components.ConfidenceBadge
@@ -136,6 +138,7 @@ fun AskRecallScreen(
             onQuestionChange = viewModel::onQuestionChange,
             onSubmit = viewModel::submitQuestion,
             onClear = viewModel::clearAnswer,
+            onCancel = viewModel::cancelGeneration,
             onSelectWindowDays = viewModel::loadSpendAnalytics,
             onCopyAnswer = copyAnswerText,
             onOpenScreenshot = onOpenScreenshot,
@@ -153,6 +156,7 @@ private fun AskRecallBody(
     onQuestionChange: (String) -> Unit,
     onSubmit: (String?) -> Unit,
     onClear: () -> Unit,
+    onCancel: () -> Unit,
     onSelectWindowDays: (Int) -> Unit,
     onCopyAnswer: (String) -> Unit,
     onOpenScreenshot: (screenshotId: String, focusBlockId: String?) -> Unit,
@@ -180,7 +184,7 @@ private fun AskRecallBody(
             SampleQuestionsSection(onSelectSample = { sample -> onSubmit(sample) })
         }
         if (state.isSearching) {
-            item { AskThinkingBanner() }
+            item { AskThinkingBanner(onCancel = onCancel) }
         }
         state.errorMessage?.let { errorMsg ->
             item { AskErrorBanner(errorMsg = errorMsg) }
@@ -247,7 +251,7 @@ private fun SampleQuestionsSection(onSelectSample: (String) -> Unit) {
 }
 
 @Composable
-private fun AskThinkingBanner() {
+private fun AskThinkingBanner(onCancel: () -> Unit) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
@@ -264,10 +268,14 @@ private fun AskThinkingBanner() {
             ) {
                 PulseDotIndicator(color = MaterialTheme.colorScheme.primary)
                 Text(
-                    text = "Running on-device hybrid retrieval & entity verification...",
+                    text = "Running on-device hybrid retrieval & citation check...",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
                 )
+                TextButton(onClick = onCancel) {
+                    Text("Cancel")
+                }
             }
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
@@ -405,6 +413,14 @@ private fun QaAnswerCard(
                 }
             }
 
+            response.resolvedQuestion?.let { resolved ->
+                Text(
+                    text = "Context resolved: $resolved",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             if (!response.fallbackOnly && response.answerText != null) {
                 Text(
                     text = response.answerText.orEmpty(),
@@ -427,6 +443,41 @@ private fun QaAnswerCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+
+            RagAnswerMetadataFooter(response = response)
+        }
+    }
+}
+
+@Composable
+private fun RagAnswerMetadataFooter(response: QaResponse) {
+    val tierLabel = when (response.capabilityTier) {
+        RagCapabilityTier.ESSENTIAL -> "Essential • Deterministic"
+        RagCapabilityTier.ENHANCED -> "Enhanced • Local RAG"
+        RagCapabilityTier.ADVANCED -> "Advanced • Local Model"
+    }
+    Text(
+        text = buildString {
+            append(tierLabel)
+            if (response.verifiedClaims.isNotEmpty()) {
+                append(" • ${response.verifiedClaims.size} verified claim(s)")
+            }
+        },
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    response.conflicts.forEach { conflict ->
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = "Conflict (${conflict.fieldLabel}): ${conflict.resolutionNote}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(RecallSpacing.sm),
+            )
         }
     }
 }
@@ -488,12 +539,11 @@ private fun QaEvidenceCard(
                     )
                 }
                 Text(
-                    text = if (evidence?.blockId !=
-                        null
-                    ) {
-                        "Tap to open highlighted text box"
-                    } else {
-                        "Tap to inspect in Recall Lens"
+                    text = when {
+                        evidence?.blockId != null && evidence.pageNumber > 1 ->
+                            "Page ${evidence.pageNumber} • Tap to open highlighted text box"
+                        evidence?.blockId != null -> "Tap to open highlighted text box"
+                        else -> "Tap to inspect in Recall Lens"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
